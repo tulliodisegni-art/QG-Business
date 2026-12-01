@@ -868,7 +868,7 @@ function openSig(){const v={nom:"Tullio Disegni",fonction:"Fondateur",tel:"",ema
 /* ---------- Claude modifie les applis (via GitHub) ---------- */
 const SOC="biz-officina";
 const LOGIN={"biz-jobello":7,"biz-goodfood":11,"biz-mijonote":1,"biz-repz":2,"biz-reparloc":4};
-const DEPOTS={"biz-reparloc":"tulliodisegni-art/Repar-loc","biz-mijonote":"tulliodisegni-art/Mijonote","biz-goodfood":"tulliodisegni-art/The-good-food-list","biz-repz":"tulliodisegni-art/Repz","biz-jobello":"tulliodisegni-art/Jobello"};
+const DEPOTS={"biz-reparloc":"tulliodisegni-art/Repar-loc","biz-mijonote":"tulliodisegni-art/Mijonote","biz-goodfood":"tulliodisegni-art/The-good-food-list","biz-repz":"tulliodisegni-art/Repz","biz-jobello":"tulliodisegni-art/Jobello","biz-mach1":"tulliodisegni-art/Mach-1"};
 const depotOf=id=>{const b=S.biz[id];const d=(b&&b.depot||DEPOTS[id]||"").trim().replace(/^https?:\/\/github\.com\//,"").replace(/\.git$/,"").replace(/\/$/,"");return /^[\w.-]+\/[\w.-]+$/.test(d)?d:""};
 const ghTok=()=>{try{return localStorage.getItem("qg_gh")||""}catch(e){return ""}};
 async function gh(path,opt={}){const r=await fetch("https://api.github.com"+path,{...opt,headers:{"accept":"application/vnd.github+json","authorization":"Bearer "+ghTok(),"x-github-api-version":"2022-11-28",...(opt.body?{"content-type":"application/json"}:{})}});
@@ -1855,6 +1855,13 @@ function themeBtn(){const d=document.documentElement.dataset.theme==="dark";cons
   b.innerHTML=d?'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'}
 try{document.documentElement.dataset.theme=localStorage.getItem("qg-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}
 themeBtn();
+/* Ajout unique : nouvelle appli Mach-1 (appli perso, projet seul comme Repz) */
+async function ajoutsUneFois(){try{if(localStorage.getItem("qg_ajout_mach1"))return;
+  for(let k=0;k<50&&!S.ready.biz;k++)await new Promise(r=>setTimeout(r,200));if(!S.ready.biz)return;
+  await new Promise(r=>setTimeout(r,2500));/* laisse passer la synchro */
+  if(!S.biz["biz-mach1"]&&!bizList().some(b=>/mach.?1/i.test(b.name||""))){const now=new Date().toISOString();const used=bizList().map(b=>b.color);
+    await setDoc("biz","biz-mach1",{name:"Mach-1",parent:"",depot:"tulliodisegni-art/Mach-1",site:"https://tulliodisegni-art.github.io/Mach-1/",activite:"Appli perso (pour moi seul)",notes:"",objectif:"",phase:"creation",statut:"actif",color:COLORS.find(c=>!used.includes(c))||"p4",order:bizList().length,createdAt:now,updatedAt:now})}
+  localStorage.setItem("qg_ajout_mach1","1")}catch(e){}}
 /* ================= Démarrage ================= */
 route();
 (async()=>{
@@ -1863,6 +1870,7 @@ route();
   db=await use("db");
   if(!db){offline=true;render();return}
   COLS.forEach(col=>db.collection(col).onSnapshot(snap=>{const o={};snap.docs.forEach(d=>{o[d.id]={...d.data(),id:d.id}});S[col]=o;S.ready[col]=true;if(UI.pending&&!loading()){UI.pending="";route();return}if(UI.biz&&!S.biz[UI.biz]&&!loading()){location.hash="accueil";return}render()},err=>{S.ready[col]=true;toast("Lecture impossible : "+((err&&err.message)||"erreur"));render()}));
+  ajoutsUneFois();
 })();
 })();
 </script>
