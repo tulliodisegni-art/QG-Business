@@ -328,5 +328,23 @@
   "titre": "Programme formation + RDV artisan",
   "type": "Produit / technique",
   "url": "https://claude.ai/artifact/NzaW12tUcWAukVkMBnBm8V"
+ },
+ "biz/biz-mach1": {
+  "activite": "Appli perso (pour moi seul)",
+  "budget": "",
+  "color": "p4",
+  "createdAt": "2026-12-01T21:55:00Z",
+  "debut": "",
+  "depot": "tulliodisegni-art/Mach-1",
+  "forme": "",
+  "name": "Mach-1",
+  "notes": "",
+  "objectif": "",
+  "order": 20,
+  "phase": "creation",
+  "site": "https://tulliodisegni-art.github.io/Mach-1/",
+  "statut": "actif",
+  "taux": "",
+  "updatedAt": "2026-12-01T21:55:00Z"
  }
 }
