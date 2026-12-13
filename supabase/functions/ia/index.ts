@@ -1,5 +1,12 @@
 // Fonction « ia » partagée (Mijonote, QG Business…) : garde la clé de l'IA côté serveur.
 // Uniquement Google Gemini (offre gratuite, secret GEMINI_API_KEY) : rien de payant.
+// Appel : POST { prompt, images?, web?, rapide? } avec l'en-tête apikey -> { text } ; sinon { error }.
+// « rapide » (ajouté le 2026-11-25 pour les descriptions des photos d'étapes de Mijonote) : un petit travail de fond où la vitesse compte.
+//   On commence par le modèle léger (c'est lui qui répond, en une à deux secondes), aucun essai n'attend plus de RAPIDE_MS,
+//   et le tout ne dépasse pas RAPIDE_TOTAL_MS : un modèle qui ne répond pas ne bloque plus les suivants. Raison : le 2026-11-25,
+//   des appels sont restés 150 secondes sans réponse (jusqu'à l'arrêt de la fonction) parce qu'un des premiers modèles ne répondait pas.
+//   Sans « rapide », rien ne change pour l'appelant : mêmes modèles, même ordre, pas de délai.
+// Copie de la version 10 en ligne (relevée le 2026-12-12) : ce fichier était resté à une version sans la garde.
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "apikey, authorization, content-type, x-client-info",
@@ -8,31 +15,85 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "content-type": "application/json" } });
 
-async function gemini(key: string, prompt: string, images: string[], web: boolean) {
+// Garde (ajoutée le 2026-11-26, contrôle de sécurité) : seules tes applis peuvent appeler la fonction
+// (sites tulliodisegni-art.github.io, applis mobiles Capacitor, tests en local), et chaque adresse IP a un plafond par jour,
+// pour qu'un inconnu qui récupère l'adresse ne puisse pas épuiser le quota gratuit. Si le compteur ne répond pas, on laisse passer.
+const ORIGINES = [/^https:\/\/tulliodisegni-art\.github\.io$/, /^capacitor:\/\/localhost$/, /^https?:\/\/localhost(:\d+)?$/, /^https?:\/\/127\.0\.0\.1(:\d+)?$/];
+const PLAFOND_JOUR = Number(Deno.env.get("IA_PLAFOND_JOUR")) || 300;
+async function garde(req: Request, fn: string, max: number): Promise<"origine" | "quota" | null> {
+  const origine = req.headers.get("origin") || "";
+  if (!ORIGINES.some((r) => r.test(origine))) {
+    console.log(JSON.stringify({ garde: "origine refusée", origine: origine.slice(0, 80) }));
+    return "origine";
+  }
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+  const sr = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const url = Deno.env.get("SUPABASE_URL") || "";
+  if (!sr || !url) return null;
+  try {
+    const r = await fetch(`${url}/rest/v1/rpc/fn_quota_hit`, {
+      method: "POST",
+      headers: { apikey: sr, ...(sr.startsWith("eyJ") ? { authorization: `Bearer ${sr}` } : {}), "content-type": "application/json" },
+      body: JSON.stringify({ p_ip: ip, p_fn: fn, p_max: max }),
+    });
+    if (r.ok && (await r.json()) === false) {
+      console.log(JSON.stringify({ garde: "plafond du jour atteint", fn }));
+      return "quota";
+    }
+  } catch { /* compteur indisponible : on laisse passer */ }
+  return null;
+}
+
+const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+const RAPIDE = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"];
+const RAPIDE_MS = 12000; // un essai
+const RAPIDE_TOTAL_MS = 26000; // tous les essais (Mijonote, de son côté, n'attend pas plus de 30 secondes)
+
+async function gemini(key: string, prompt: string, images: string[], web: boolean, rapide = false) {
   const parts = [
     ...images.map((d) => ({ inline_data: { mime_type: "image/jpeg", data: String(d).replace(/^data:[^,]+,/, "") } })),
     { text: prompt },
   ];
+  const limit = Number(Deno.env.get("IA_RAPIDE_MS")) || RAPIDE_MS;
+  const until = Date.now() + (Number(Deno.env.get("IA_RAPIDE_TOTAL_MS")) || RAPIDE_TOTAL_MS);
   let last = "";
-  for (const model of ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"]) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "x-goog-api-key": key, "content-type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        ...(web ? { tools: [{ google_search: {} }, { url_context: {} }] } : {}),
-      }),
-    });
-    const res = await r.json();
+  for (const model of rapide ? RAPIDE : MODELS) {
+    let r: Response, res: any;
+    try {
+      let signal: AbortSignal | undefined;
+      if (rapide) {
+        const left = until - Date.now();
+        if (left < Math.min(3000, limit)) { last = last || "pas de réponse dans les temps"; break; }
+        signal = AbortSignal.timeout(Math.min(limit, left));
+      }
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        ...(signal ? { signal } : {}),
+        headers: { "x-goog-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          ...(web ? { tools: [{ google_search: {} }, { url_context: {} }] } : {}),
+        }),
+      });
+      res = await r.json();
+    } catch (e) {
+      if (!rapide) throw e;
+      // ce modèle ne répond pas (ou sa réponse est illisible) : on passe au suivant
+      last = `${model} : pas de réponse`;
+      console.log(JSON.stringify({ model, rapide: true, sans_reponse: String((e as Error)?.name || e) }));
+      continue;
+    }
     if (r.ok) {
       const c = res.candidates?.[0];
       const text = (c?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || "").join("");
-      console.log(JSON.stringify({ model, prompt: prompt.length, text: text.length, fin: c?.finishReason, block: res.promptFeedback?.blockReason }));
+      console.log(JSON.stringify({ model, prompt: prompt.length, text: text.length, fin: c?.finishReason, block: res.promptFeedback?.blockReason, ...(rapide ? { rapide: true } : {}) }));
       if (text.trim()) return text;
       last = `réponse vide (${c?.finishReason || res.promptFeedback?.blockReason || "?"})`;
       continue;
     }
     last = res?.error?.message || `erreur ${r.status}`;
+    // pour comprendre pourquoi un modèle est sauté (saturé, retiré…) : le statut et le début du message de Google (la clé n'y figure jamais)
+    console.log(JSON.stringify({ model, erreur: r.status, raison: res?.error?.status, message: String(res?.error?.message || "").slice(0, 160), ...(rapide ? { rapide: true } : {}) }));
     if (![400, 404, 429, 500, 503].includes(r.status)) break;
   }
   throw new Error(last);
@@ -41,14 +102,17 @@ async function gemini(key: string, prompt: string, images: string[], web: boolea
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST attendu" }, 405);
+  const g = await garde(req, "ia", PLAFOND_JOUR);
+  if (g === "origine") return json({ error: "non autorisé" }, 403);
+  if (g === "quota") return json({ error: "trop de demandes aujourd'hui", status: 429 }, 429);
   try {
-    const { prompt, images = [], web = false } = await req.json();
+    const { prompt, images = [], web = false, rapide = false } = await req.json();
     if (typeof prompt !== "string" || !prompt || prompt.length > 30000 || !Array.isArray(images) || images.length > 6) {
       return json({ error: "requête invalide" }, 400);
     }
     const gkey = Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_API_kEY");
     if (!gkey) return json({ error: "clé GEMINI_API_KEY absente", status: 503 }, 503);
-    return json({ text: await gemini(gkey, prompt, images, web) });
+    return json({ text: await gemini(gkey, prompt, images, web, rapide === true) });
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 500);
   }
