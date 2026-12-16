@@ -44,8 +44,10 @@ async function garde(req: Request, fn: string, max: number): Promise<"origine" |
   return null;
 }
 
-const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
-const RAPIDE = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"];
+// 16/12/2026 (version 11 en ligne) : compte Gemini passé en payant -> Flash-Lite seulement, le moins cher d'abord
+// (3.5 Flash-Lite 0,30 $ / 2,50 $ le million de jetons). Plus de « gemini-flash-latest » (= 3.8 Flash, prix doublé au 01/01/2027).
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+const RAPIDE = MODELS;
 const RAPIDE_MS = 12000; // un essai
 const RAPIDE_TOTAL_MS = 26000; // tous les essais (Mijonote, de son côté, n'attend pas plus de 30 secondes)
 
