@@ -1,12 +1,15 @@
 // Fonction « ia » partagée (Mijonote, QG Business…) : garde la clé de l'IA côté serveur.
-// Uniquement Google Gemini (offre gratuite, secret GEMINI_API_KEY) : rien de payant.
-// Appel : POST { prompt, images?, web?, rapide? } avec l'en-tête apikey -> { text } ; sinon { error }.
+// 16/12/2026 (version 12) : choix de Tullio = Claude pour les textes (Claude Haiku 5.5, crédits API offerts par son forfait Max),
+//   Gemini pour la recherche web (5 000 recherches Google offertes par mois) et en secours si Claude ne répond pas
+//   (crédits du mois épuisés, saturation, refus). Option « qualite: true » = Claude Sonnet 5.5, pour un texte soigné (CV final).
+import Anthropic from "npm:@anthropic-ai/sdk@1";
+// Appel : POST { prompt, images?, web?, rapide?, qualite? } avec l'en-tête apikey -> { text } ; sinon { error }.
 // « rapide » (ajouté le 2026-11-25 pour les descriptions des photos d'étapes de Mijonote) : un petit travail de fond où la vitesse compte.
 //   On commence par le modèle léger (c'est lui qui répond, en une à deux secondes), aucun essai n'attend plus de RAPIDE_MS,
 //   et le tout ne dépasse pas RAPIDE_TOTAL_MS : un modèle qui ne répond pas ne bloque plus les suivants. Raison : le 2026-11-25,
 //   des appels sont restés 150 secondes sans réponse (jusqu'à l'arrêt de la fonction) parce qu'un des premiers modèles ne répondait pas.
 //   Sans « rapide », rien ne change pour l'appelant : mêmes modèles, même ordre, pas de délai.
-// Copie de la version 10 en ligne (relevée le 2026-12-12) : ce fichier était resté à une version sans la garde.
+// Version 12 en ligne (déployée le 2026-12-16).
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "apikey, authorization, content-type, x-client-info",
@@ -101,6 +104,43 @@ async function gemini(key: string, prompt: string, images: string[], web: boolea
   throw new Error(last);
 }
 
+// Claude (secret ANTHROPIC_API_KEY). Renvoie null si Claude n'a pas pu répondre : la fonction passe alors à Gemini.
+const HAIKU = "claude-haiku-5-5";
+const SONNET = "claude-sonnet-5-5";
+let client: Anthropic | null = null;
+async function claude(prompt: string, images: string[], rapide: boolean, qualite: boolean): Promise<string | null> {
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!apiKey) return null;
+  client ??= new Anthropic({ apiKey });
+  const model = qualite ? SONNET : HAIKU;
+  try {
+    const res = await client.messages.create({
+      model,
+      max_tokens: 16000,
+      output_config: { effort: rapide ? "low" : qualite ? "high" : "medium" },
+      messages: [{
+        role: "user",
+        content: [
+          ...images.map((d) => ({
+            type: "image" as const,
+            source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(d).replace(/^data:[^,]+,/, "") },
+          })),
+          { type: "text" as const, text: prompt },
+        ],
+      }],
+    }, rapide ? { timeout: 12_000, maxRetries: 0 } : { timeout: 120_000, maxRetries: 1 });
+    const text = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
+    console.log(JSON.stringify({ model, fin: res.stop_reason, entree: res.usage?.input_tokens, sortie: res.usage?.output_tokens }));
+    if (res.stop_reason === "refusal" || !text.trim()) return null;
+    return text;
+  } catch (e) {
+    // crédits épuisés, saturation, panne : on note la raison (jamais la clé) et Gemini prend le relais
+    const err = e as { status?: number; message?: string };
+    console.log(JSON.stringify({ model, erreur: err?.status, message: String(err?.message || e).slice(0, 160) }));
+    return null;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST attendu" }, 405);
@@ -108,9 +148,13 @@ Deno.serve(async (req) => {
   if (g === "origine") return json({ error: "non autorisé" }, 403);
   if (g === "quota") return json({ error: "trop de demandes aujourd'hui", status: 429 }, 429);
   try {
-    const { prompt, images = [], web = false, rapide = false } = await req.json();
+    const { prompt, images = [], web = false, rapide = false, qualite = false } = await req.json();
     if (typeof prompt !== "string" || !prompt || prompt.length > 30000 || !Array.isArray(images) || images.length > 6) {
       return json({ error: "requête invalide" }, 400);
+    }
+    if (web !== true) {
+      const t = await claude(prompt, images, rapide === true, qualite === true);
+      if (t) return json({ text: t });
     }
     const gkey = Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_API_kEY");
     if (!gkey) return json({ error: "clé GEMINI_API_KEY absente", status: 503 }, 503);
