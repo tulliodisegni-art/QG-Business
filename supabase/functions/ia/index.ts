@@ -6,8 +6,10 @@
 //   - images : base64 JPEG comme avant, ou adresse « data:image/png;base64,… » (le type est repris) ;
 //   - textes jusqu'à 80 000 caractères (CV + annonce + fiche) ;
 //   - « qualite » limité par adresse IP et par jour (IA_QUALITE_JOUR, 60 par défaut) : au-delà, Claude Haiku répond ;
-//   - Sonnet en effort « medium » et un délai total sous les 150 s de Supabase (sinon la fonction est coupée) ;
+//   - modèle soigné en effort « medium » et un délai total sous les 150 s de Supabase (sinon la fonction est coupée) ;
 //   - la réponse dit si le texte a été coupé faute de place (truncated: true).
+// 17/12/2026 (version 14) : choix de Tullio = Claude Opus 5.5 pour les textes soignés (« qualite » : CV et lettres de Jobolino)
+//   au lieu de Sonnet. Modèle changeable sans toucher au code : secret IA_MODELE_QUALITE.
 import Anthropic from "npm:@anthropic-ai/sdk@1";
 // Appel : POST { prompt, images?, web?, rapide?, qualite? } avec l'en-tête apikey -> { text, truncated? } ; sinon { error }.
 // « rapide » (ajouté le 2026-11-25 pour les descriptions des photos d'étapes de Mijonote) : un petit travail de fond où la vitesse compte.
@@ -15,7 +17,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1";
 //   et le tout ne dépasse pas RAPIDE_TOTAL_MS : un modèle qui ne répond pas ne bloque plus les suivants. Raison : le 2026-11-25,
 //   des appels sont restés 150 secondes sans réponse (jusqu'à l'arrêt de la fonction) parce qu'un des premiers modèles ne répondait pas.
 //   Sans « rapide », rien ne change pour l'appelant : mêmes modèles, même ordre, pas de délai.
-// Version 13 en ligne (déployée le 2026-12-16).
+// Version 14 en ligne (déployée le 2026-12-17).
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "apikey, authorization, content-type, x-client-info",
@@ -123,13 +125,13 @@ async function gemini(key: string, prompt: string, images: string[], web: boolea
 
 // Claude (secret ANTHROPIC_API_KEY). Renvoie null si Claude n'a pas pu répondre : la fonction passe alors à Gemini.
 const HAIKU = "claude-haiku-5-5";
-const SONNET = "claude-sonnet-5-5";
+const QUALITE = Deno.env.get("IA_MODELE_QUALITE") || "claude-opus-5-5";
 let client: Anthropic | null = null;
 async function claude(prompt: string, images: string[], rapide: boolean, qualite: boolean): Promise<{ text: string; truncated: boolean } | null> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) return null;
   client ??= new Anthropic({ apiKey });
-  const model = qualite ? SONNET : HAIKU;
+  const model = qualite ? QUALITE : HAIKU;
   try {
     // Délai total sous les 150 s de Supabase, en gardant de quoi laisser Gemini répondre en secours
     const res = await client.messages.create({
@@ -171,7 +173,7 @@ Deno.serve(async (req) => {
       return json({ error: "requête invalide" }, 400);
     }
     if (web !== true) {
-      // Sonnet (plus cher) : plafond à part par adresse IP ; au-delà, Haiku répond
+      // Modèle soigné (Opus, plus cher) : plafond à part par adresse IP ; au-delà, Haiku répond
       const soigne = qualite === true && rapide !== true && (await garde(req, "ia-qualite", QUALITE_JOUR, true)) === null;
       const t = await claude(prompt, images, rapide === true, soigne);
       if (t) return json(t.truncated ? { text: t.text, truncated: true } : { text: t.text });
