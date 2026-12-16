@@ -2,14 +2,20 @@
 // 16/12/2026 (version 12) : choix de Tullio = Claude pour les textes (Claude Haiku 5.5, crédits API offerts par son forfait Max),
 //   Gemini pour la recherche web (5 000 recherches Google offertes par mois) et en secours si Claude ne répond pas
 //   (crédits du mois épuisés, saturation, refus). Option « qualite: true » = Claude Sonnet 5.5, pour un texte soigné (CV final).
+// 16/12/2026 (version 13) : Jobolino passe par ici (fin de la clé Anthropic gardée sur le téléphone).
+//   - images : base64 JPEG comme avant, ou adresse « data:image/png;base64,… » (le type est repris) ;
+//   - textes jusqu'à 80 000 caractères (CV + annonce + fiche) ;
+//   - « qualite » limité par adresse IP et par jour (IA_QUALITE_JOUR, 60 par défaut) : au-delà, Claude Haiku répond ;
+//   - Sonnet en effort « medium » et un délai total sous les 150 s de Supabase (sinon la fonction est coupée) ;
+//   - la réponse dit si le texte a été coupé faute de place (truncated: true).
 import Anthropic from "npm:@anthropic-ai/sdk@1";
-// Appel : POST { prompt, images?, web?, rapide?, qualite? } avec l'en-tête apikey -> { text } ; sinon { error }.
+// Appel : POST { prompt, images?, web?, rapide?, qualite? } avec l'en-tête apikey -> { text, truncated? } ; sinon { error }.
 // « rapide » (ajouté le 2026-11-25 pour les descriptions des photos d'étapes de Mijonote) : un petit travail de fond où la vitesse compte.
 //   On commence par le modèle léger (c'est lui qui répond, en une à deux secondes), aucun essai n'attend plus de RAPIDE_MS,
 //   et le tout ne dépasse pas RAPIDE_TOTAL_MS : un modèle qui ne répond pas ne bloque plus les suivants. Raison : le 2026-11-25,
 //   des appels sont restés 150 secondes sans réponse (jusqu'à l'arrêt de la fonction) parce qu'un des premiers modèles ne répondait pas.
 //   Sans « rapide », rien ne change pour l'appelant : mêmes modèles, même ordre, pas de délai.
-// Version 12 en ligne (déployée le 2026-12-16).
+// Version 13 en ligne (déployée le 2026-12-16).
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "apikey, authorization, content-type, x-client-info",
@@ -23,9 +29,10 @@ const json = (body: unknown, status = 200) =>
 // pour qu'un inconnu qui récupère l'adresse ne puisse pas épuiser le quota gratuit. Si le compteur ne répond pas, on laisse passer.
 const ORIGINES = [/^https:\/\/tulliodisegni-art\.github\.io$/, /^capacitor:\/\/localhost$/, /^https?:\/\/localhost(:\d+)?$/, /^https?:\/\/127\.0\.0\.1(:\d+)?$/];
 const PLAFOND_JOUR = Number(Deno.env.get("IA_PLAFOND_JOUR")) || 300;
-async function garde(req: Request, fn: string, max: number): Promise<"origine" | "quota" | null> {
+const QUALITE_JOUR = Number(Deno.env.get("IA_QUALITE_JOUR")) || 60;
+async function garde(req: Request, fn: string, max: number, sansOrigine = false): Promise<"origine" | "quota" | null> {
   const origine = req.headers.get("origin") || "";
-  if (!ORIGINES.some((r) => r.test(origine))) {
+  if (!sansOrigine && !ORIGINES.some((r) => r.test(origine))) {
     console.log(JSON.stringify({ garde: "origine refusée", origine: origine.slice(0, 80) }));
     return "origine";
   }
@@ -54,9 +61,19 @@ const RAPIDE = MODELS;
 const RAPIDE_MS = 12000; // un essai
 const RAPIDE_TOTAL_MS = 26000; // tous les essais (Mijonote, de son côté, n'attend pas plus de 30 secondes)
 
+// Une image : base64 (JPEG) ou « data:image/png;base64,… ». Types acceptés par Claude et Gemini.
+const TYPES_IMAGE = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+type TypeImage = typeof TYPES_IMAGE[number];
+function lireImage(d: unknown): { type: TypeImage; data: string } {
+  const s = String(d || "");
+  const m = s.match(/^data:([^;,]+)[^,]*,/);
+  const t = (m ? m[1].toLowerCase() : "image/jpeg") as TypeImage;
+  return { type: TYPES_IMAGE.includes(t) ? t : "image/jpeg", data: m ? s.slice(m[0].length) : s };
+}
+
 async function gemini(key: string, prompt: string, images: string[], web: boolean, rapide = false) {
   const parts = [
-    ...images.map((d) => ({ inline_data: { mime_type: "image/jpeg", data: String(d).replace(/^data:[^,]+,/, "") } })),
+    ...images.map(lireImage).map((i) => ({ inline_data: { mime_type: i.type, data: i.data } })),
     { text: prompt },
   ];
   const limit = Number(Deno.env.get("IA_RAPIDE_MS")) || RAPIDE_MS;
@@ -108,31 +125,32 @@ async function gemini(key: string, prompt: string, images: string[], web: boolea
 const HAIKU = "claude-haiku-5-5";
 const SONNET = "claude-sonnet-5-5";
 let client: Anthropic | null = null;
-async function claude(prompt: string, images: string[], rapide: boolean, qualite: boolean): Promise<string | null> {
+async function claude(prompt: string, images: string[], rapide: boolean, qualite: boolean): Promise<{ text: string; truncated: boolean } | null> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) return null;
   client ??= new Anthropic({ apiKey });
   const model = qualite ? SONNET : HAIKU;
   try {
+    // Délai total sous les 150 s de Supabase, en gardant de quoi laisser Gemini répondre en secours
     const res = await client.messages.create({
       model,
       max_tokens: 16000,
-      output_config: { effort: rapide ? "low" : qualite ? "high" : "medium" },
+      output_config: { effort: rapide ? "low" : "medium" },
       messages: [{
         role: "user",
         content: [
-          ...images.map((d) => ({
+          ...images.map(lireImage).map((i) => ({
             type: "image" as const,
-            source: { type: "base64" as const, media_type: "image/jpeg" as const, data: String(d).replace(/^data:[^,]+,/, "") },
+            source: { type: "base64" as const, media_type: i.type, data: i.data },
           })),
           { type: "text" as const, text: prompt },
         ],
       }],
-    }, rapide ? { timeout: 12_000, maxRetries: 0 } : { timeout: 120_000, maxRetries: 1 });
+    }, rapide ? { timeout: 12_000, maxRetries: 0 } : { timeout: 100_000, maxRetries: 1, signal: AbortSignal.timeout(105_000) });
     const text = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
     console.log(JSON.stringify({ model, fin: res.stop_reason, entree: res.usage?.input_tokens, sortie: res.usage?.output_tokens }));
     if (res.stop_reason === "refusal" || !text.trim()) return null;
-    return text;
+    return { text, truncated: res.stop_reason === "max_tokens" };
   } catch (e) {
     // crédits épuisés, saturation, panne : on note la raison (jamais la clé) et Gemini prend le relais
     const err = e as { status?: number; message?: string };
@@ -149,12 +167,14 @@ Deno.serve(async (req) => {
   if (g === "quota") return json({ error: "trop de demandes aujourd'hui", status: 429 }, 429);
   try {
     const { prompt, images = [], web = false, rapide = false, qualite = false } = await req.json();
-    if (typeof prompt !== "string" || !prompt || prompt.length > 30000 || !Array.isArray(images) || images.length > 6) {
+    if (typeof prompt !== "string" || !prompt || prompt.length > 80000 || !Array.isArray(images) || images.length > 6) {
       return json({ error: "requête invalide" }, 400);
     }
     if (web !== true) {
-      const t = await claude(prompt, images, rapide === true, qualite === true);
-      if (t) return json({ text: t });
+      // Sonnet (plus cher) : plafond à part par adresse IP ; au-delà, Haiku répond
+      const soigne = qualite === true && rapide !== true && (await garde(req, "ia-qualite", QUALITE_JOUR, true)) === null;
+      const t = await claude(prompt, images, rapide === true, soigne);
+      if (t) return json(t.truncated ? { text: t.text, truncated: true } : { text: t.text });
     }
     const gkey = Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_API_kEY");
     if (!gkey) return json({ error: "clé GEMINI_API_KEY absente", status: 503 }, 503);
