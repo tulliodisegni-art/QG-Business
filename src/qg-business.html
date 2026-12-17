@@ -514,6 +514,26 @@ a.lk:hover{text-decoration:underline}
   <div class="projchips" id="projchips" hidden></div>
   <main id="main"></main>
 </div>
+<style>
+/* Mes applis en direct */
+.dircard{display:flex;align-items:center;gap:14px;padding:14px 18px;margin:0 0 18px;border-radius:22px;text-decoration:none;color:var(--fg);background:var(--surface);box-shadow:var(--shadow);border:1px solid var(--line)}
+.dircard .dc-ic{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--ok-soft);font-size:21px;flex:0 0 auto}
+.dircard .dl{color:var(--muted);font-size:13px}.dircard .pc-t{flex:1;min-width:0;display:flex;flex-direction:column}.dircard small{color:var(--muted);font-size:12.5px}.dircard b{font-size:16px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft);margin-right:6px;vertical-align:1px}
+.dir-h{margin:4px 0 14px}.dir-h h1{font:700 26px/1.2 var(--f-display);margin:0 0 4px}.dir-h p{margin:0;color:var(--muted);font-size:13.5px}
+.dir-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:14px 16px;margin:0 0 16px;border-radius:20px;color:#fff;background:linear-gradient(135deg,#1f4a3a,#2e6a52);box-shadow:0 10px 26px rgba(31,74,58,.22)}
+.dir-money small{display:block;opacity:.78;font-size:12px}.dir-money b{font:700 20px var(--f-display)}
+.dir-apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-bottom:18px}
+.dapp{background:var(--surface);border-radius:20px;padding:14px;box-shadow:var(--shadow)}
+.dapp .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dapp .top b{font-size:17px}.dapp .top .st{margin-left:auto;display:flex;gap:4px}
+.dapp .k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 8px}.dapp .k div{background:var(--bg);border-radius:12px;padding:8px 9px}
+.dapp .k b{display:block;font:700 19px var(--f-display)}.dapp .k small{color:var(--muted);font-size:11.5px;line-height:1.25;display:block}
+.dapp .fun{font-size:12.5px;color:var(--muted);margin-top:6px}.dapp .fl{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:12px;color:var(--muted)}
+.dapp .fl i{display:block;height:7px;border-radius:4px;background:var(--accent);min-width:3px}.dapp .fl span{min-width:86px}
+.dir-ev{background:var(--surface);border-radius:20px;padding:6px 16px;box-shadow:var(--shadow);margin-bottom:16px}
+.dir-ev div{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.dir-ev div:last-child{border:0}.dir-ev span{color:var(--muted);min-width:64px;font-size:13px}
+.dir-note{font-size:13px;color:var(--muted);margin:0 0 14px;padding:10px 14px;border-radius:14px;background:var(--warn-soft)}
+</style>
 <nav class="tabbar" id="tabbar" aria-label="Onglets principaux"></nav>
 <button class="fab" id="fab" data-act="quick" aria-label="Capture rapide : ajouter une tâche, une dépense, une relance" title="Capture rapide"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 <div id="layer"></div>
@@ -1338,6 +1358,7 @@ function homeView(hero,al,k){
   const pr=al.slice(0,3);const L2=leafProjects();
   return `${offline?`<div class="banner">La base de données n'est pas disponible dans cette vue : vous pouvez tester le logiciel, mais rien ne sera enregistré.</div>`:""}${hero}
   ${socCard()}
+  ${dirCard()}
   <section class="panel wide"><div class="panel-head"><h2>Mes 3 priorités</h2>${al.length>3?`<span class="n">${al.length}</span>`:al.length?"":`<span class="chip ok">✓ Rien d'urgent</span>`}</div>${pr.length?pr.map(alertRow).join(""):`<div class="items2">${nextSteps(3)}</div>`}</section>
   <div class="sect"><h2>Mes projets</h2><button class="btn sm" data-act="newapp">＋ Nouvelle appli</button></div>
   <div class="pcards">${L2.map(projCard).join("")}<button class="addcard" data-act="new" data-col="biz">+ Nouveau projet</button></div>
@@ -1567,7 +1588,7 @@ function vDocuments(){
   <section class="panel">${groups.length?groups.map(([t,L2])=>`<div class="glabel">${esc(t)} · ${L2.length}</div>${L2.map(d=>{const u=safeUrl(d.url);return `<div class="item"><div style="min-width:0">${u?`<a class="lk" href="${esc(u)}" target="_blank" rel="noopener">${esc(d.titre)} ↗</a>`:esc(d.titre)}<div class="meta">${d.type?`<span class="chip">${esc(d.type)}</span>`:""}${d.note?`<span>${esc(d.note)}</span>`:""}</div></div><button class="btn sm ghost" data-act="edit" data-col="docs" data-id="${d.id}">Modifier</button></div>`}).join("")}`).join(""):`<p class="empty">${all.length?"Aucun document ne correspond.":"Aucun document. Ajoutez le lien de votre business plan pour commencer."}</p>`}</section>`}
 
 /* ================= Rendu ================= */
-const VIEWS={factures:vFactures,tableau:vTableau,business:vBusiness,feuille:vFeuille,finances:vFinances,achats:vAchats,contacts:vContacts,marketing:vMarketing,ameliorations:vAmeliorations,documents:vDocuments};
+const VIEWS={direct:()=>vDirect(),factures:vFactures,tableau:vTableau,business:vBusiness,feuille:vFeuille,finances:vFinances,achats:vAchats,contacts:vContacts,marketing:vMarketing,ameliorations:vAmeliorations,documents:vDocuments};
 const ICONS={
   accueil:'<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>',
   projets:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
@@ -1700,7 +1721,7 @@ function openSheet(){
   <label class="opt" style="cursor:pointer">⤒ Restaurer depuis un fichier<small>remplace les éléments du même nom</small><input type="file" id="importfile" accept="application/json,.json" hidden></label></div></div>`;
   const f=$("#layer .opt");if(f)f.focus()}
 function render(){if(CH.open)setTimeout(chatPaint,0);renderChrome();pushSoon();const m=$("#main");const a=document.activeElement;const keep=a&&a.id&&m.contains(a)?{id:a.id,s:a.selectionStart}:null;
-  m.innerHTML=ajCard()+subSwitch()+(UI.view==="tableau"&&UI.biz===SOC?vSociete:VIEWS[UI.view]||vTableau)();
+  m.innerHTML=ajCard()+(UI.view==="direct"?"":subSwitch())+(UI.view==="tableau"&&UI.biz===SOC?vSociete:VIEWS[UI.view]||vTableau)();
   if(keep){const el=document.getElementById(keep.id);if(el){el.focus();try{if(keep.s!=null)el.setSelectionRange(keep.s,keep.s)}catch(e){}}}}
 function route(){const h=decodeURIComponent(location.hash.slice(1));const [a,b]=h.split("--");UI.q="";
   if(a==="accueil"){UI.biz="";UI.proj="";UI.view=VIEWS[b]?b:"tableau"}
@@ -1708,9 +1729,49 @@ function route(){const h=decodeURIComponent(location.hash.slice(1));const [a,b]=
   else if(a&&S.biz[a]){const t=S.biz[a];UI.biz=t.parent;UI.proj=t.id;UI.view=VIEWS[b]?b:"tableau"}
   else if(a&&a!=="accueil"&&loading()){UI.pending=h}
   else{UI.biz="";UI.proj="";UI.view="tableau"}
+  if(UI.view==="direct"){dirTick();dirLoad(true)}
   render();window.scrollTo(0,0)}
 window.addEventListener("hashchange",route);
 
+
+/* ================= Mes applis en direct (fonction Supabase « suivi ») ================= */
+const DIR={url:"https://vvxkkqcmjrwytagbxdfg.supabase.co/functions/v1/suivi",key:"sb_publishable_A-kJQIoJXxdXmjHF8iM40g_RP6myhMo",data:null,err:"",busy:false,at:0,timer:null};
+try{DIR.data=JSON.parse(localStorage.getItem("qg_direct")||"null")}catch(e){}
+const DIR_BIZ={mijonote:"biz-mijonote",cozy:"biz-goodfood",jobolino:"biz-jobello"};
+async function dirLoad(force){if(DIR.busy||(!force&&Date.now()-DIR.at<50000))return;DIR.busy=true;
+  try{const sy=window.QG&&window.QG.sync;if(!sy||!sy.status().connected)throw new Error("sync");
+    const t=await sy.token();const r=await fetch(DIR.url,{method:"POST",headers:{apikey:DIR.key,authorization:"Bearer "+t,"content-type":"application/json"},body:"{}"});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erreur||("erreur "+r.status));
+    DIR.data=j;DIR.err="";try{localStorage.setItem("qg_direct",JSON.stringify(j))}catch(e){}}
+  catch(e){DIR.err=e.message==="sync"?"sync":(e.message||"erreur")}
+  finally{DIR.busy=false;DIR.at=Date.now();if(UI.view==="direct"||(!UI.biz&&UI.view==="tableau"))render()}}
+function dirTick(){clearInterval(DIR.timer);DIR.timer=setInterval(()=>{if(document.visibilityState==="visible"&&UI.view==="direct")dirLoad(true)},60000)}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&UI.view==="direct")dirLoad(true)});
+function ilya(ts){const m=Math.round((Date.now()-new Date(ts))/60000);if(!(m>=0))return "";if(m<1)return "à l'instant";if(m<60)return m+" min";const h=Math.round(m/60);if(h<24)return h+" h";const d=new Date(ts);const hier=new Date(Date.now()-864e5);return d.toDateString()===hier.toDateString()?"hier":d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}
+const nb=v=>v==null?"—":String(v);
+function dirCard(){const d=DIR.data;let line="Visites, comptes, abonnés et stores de tes applis";
+  if(d&&d.applis){const v=d.applis.reduce((s,a)=>s+(a.visites_jour||0),0),c=d.applis.reduce((s,a)=>s+(a.comptes_7j||0),0);if(d.sources&&d.sources.posthog==="ok")line=`${v} visite${v>1?"s":""} aujourd'hui · ${c} compte${c>1?"s":""} cette semaine`}
+  setTimeout(()=>dirLoad(false),0);
+  return `<a class="dircard" href="#accueil--direct"><span class="dc-ic">📈</span><span class="pc-t"><small><span class="live"></span>En direct</small><b>Mes applis</b><span class="dl">${esc(line)}</span></span><span class="soc-go" style="color:var(--accent)">Ouvrir →</span></a>`}
+function storeChip(nom,v){return v===true?`<span class="chip ok">${nom} ✓</span>`:v===false?`<span class="chip warn">${nom} ⏳</span>`:`<span class="chip">${nom} ?</span>`}
+function dirApp(a){const b=S.biz[DIR_BIZ[a.id]];const st=a.stores||{};const et=a.etapes||[];const max=Math.max(1,...et.map(x=>x[1]||0));
+  return `<article class="dapp"><div class="top">${b?tiHtml(b,"pc-ti"):""}<b>${esc(a.nom)}</b><span class="st">${storeChip("App Store",st.apple)}${storeChip("Google",st.google)}</span></div>
+  <div class="k"><div><b>${nb(a.visites_jour)}</b><small>visites aujourd'hui</small></div><div><b>${a.comptes_7j==null?"—":"+"+a.comptes_7j}</b><small>comptes cette semaine</small></div>
+  <div><b>${a.abonnes==null?nb(a.stat&&a.stat.n):a.abonnes}</b><small>${a.abonnes==null?esc((a.stat&&a.stat.label)||"activité"):a.id==="jobolino"?"abonnés Coach":a.id==="mijonote"?"abonnés Mijonote+":"abonnés"}</small></div></div>
+  ${et.length&&et[0][1]?`<div class="fun">Où ça décroche (7 jours)</div>${et.map(([l,n])=>`<div class="fl"><span>${esc(l)} · ${n||0}</span><i style="width:${Math.round((n||0)/max*100)}%"></i></div>`).join("")}`:""}</article>`}
+function vDirect(){const d=DIR.data;if(!d&&!DIR.err)dirLoad(true);
+  if(DIR.err==="sync")return `<div class="dir-h"><h1>Mes applis en direct</h1></div><div class="panel"><p>Pour voir le suivi, active d'abord la synchronisation (menu ⋯ › 🔄 Synchronisation) avec ton compte habituel.</p></div>`;
+  if(!d)return `<div class="dir-h"><h1>Mes applis en direct</h1><p>${DIR.err?"⚠ "+esc(DIR.err):"Chargement…"}</p></div>`;
+  const g=d.argent||{};const rev=g.revenus;const src=d.sources||{};
+  const notes=[];if(src.posthog!=="ok")notes.push(src.posthog==="à brancher"?"Visites et comptes : en attente de la clé PostHog.":"Visites et comptes indisponibles ("+src.posthog+").");
+  if(src.stripe!=="ok")notes.push(src.stripe==="à brancher"?"Abonnés et revenus : s'afficheront dès que Stripe sera branché.":"Revenus indisponibles ("+src.stripe+").");
+  return `<div class="dir-h"><h1>Mes applis en direct</h1><p><span class="live"></span>Mis à jour ${ilya(d.maj)==="à l'instant"?"à l'instant":"il y a "+ilya(d.maj)}${DIR.err?" · ⚠ "+esc(DIR.err):""}${DIR.busy?" · actualisation…":""}</p></div>
+  ${notes.length?`<p class="dir-note">${notes.map(esc).join("<br>")}</p>`:""}
+  <div class="dir-money"><div><small>Revenus du mois</small><b>${rev==null?"—":eur2(rev)}</b></div><div><small>Coûts du mois ≈</small><b>${eur2(g.couts)}</b></div><div><small>Reste</small><b>${rev==null?"—":(rev-g.couts>=0?"+":"")+eur2(rev-g.couts)}</b></div></div>
+  <div class="dir-apps">${(d.applis||[]).map(dirApp).join("")}</div>
+  <div class="sect"><h2>Ce qui vient de se passer</h2></div>
+  <div class="dir-ev">${(d.evenements||[]).length?d.evenements.slice(0,15).map(e=>`<div><span>${esc(ilya(e.ts))}</span>${esc(e.appli)} · ${esc(e.texte)}</div>`).join(""):`<div><span></span>Rien pour l'instant : ça se remplira dès les premiers utilisateurs.</div>`}</div>
+  <p class="help" style="font-size:12.5px;color:var(--muted)">Coûts : ${(g.detail_couts||[]).map(c=>esc(c.nom)+" "+eur2(c.eur)).join(" · ")}. Stores : ✓ en ligne, ⏳ pas encore publiée.</p>`}
 /* ================= Formulaires ================= */
 function closeModal(){$("#layer").innerHTML="";if(CH.open){CH.open=false;setTimeout(render,0)}}
 function fieldHtml(f,v,rec){const id="f-"+f.k;const val=v==null?"":v;let input;
