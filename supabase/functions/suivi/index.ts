@@ -26,7 +26,7 @@ const NOMS_EVT: Record<string, string> = {
   idee_demandee: "idée de recette demandée", livre_pdf_cree: "livre PDF créé", adresse_ajoutee: "adresse ajoutée",
   adresse_testee: "adresse testée", envie_ajoutee: "envie ajoutée", ami_suivi: "ami suivi", adresse_partagee: "adresse partagée",
   cv_importe: "CV importé", candidature_ajoutee: "candidature ajoutée", statut_change: "candidature mise à jour", cv_adapte: "CV adapté",
-  invitation_validee: "invitation validée",
+  invitation_validee: "invitation validée", appli_installee: "appli installée",
 };
 // Coût moyen estimé d'un appel (en €), d'après les modèles de la fonction ia (Flash-Lite / Haiku, Opus pour la qualité).
 const PRIX_APPEL: Record<string, number> = { ia: 0.002, "ia-qualite": 0.06, image: 0.04 };
