@@ -104,6 +104,7 @@ async function lirePosthog() {
       visites_jour: visites((x) => x.pj),
       visites_7j: visites((x) => x.p7),
       comptes_7j: (m["compte_cree"] || { n7: 0 }).n7,
+      installs_7j: (m["appli_installee"] || { n7: 0 }).n7,
       stat: { label: a.stat[1], n: (m[a.stat[0]] || { n7: 0 }).n7 },
       etapes: [["visite", visites((x) => x.p7)] as [string, number]].concat(a.etapes.map(([e, l]) => [l, (m[e] || { p7: 0 }).p7])),
     };
@@ -127,13 +128,12 @@ async function lireStripe(debutMois: number) {
     stripe("subscriptions?status=active&limit=100&expand[]=data.items.data.price.product", cle),
     stripe(`charges?limit=100&created[gte]=${debutMois}`, cle),
   ]);
-  const abonnes: Record<string, number> = {};
+  const abonnes: Record<string, number> = {}, mrr: Record<string, number> = {};
   for (const s of subs.data || []) {
     const it = s.items?.data?.[0];
-    const p = it?.price?.product || {};
-    const nom = `${p.name || ""} ${p.metadata?.app || ""}`;
-    const id = /coach|job/i.test(nom) ? "jobolino" : (quelleAppli(nom)?.id || "autre");
+    const id = appliDeStripe(it?.price?.product);
     abonnes[id] = (abonnes[id] || 0) + 1;
+    mrr[id] = (mrr[id] || 0) + mensuel(it?.price) * (it?.quantity || 1);
   }
   let revenus = 0;
   const evenements: { ts: string; appli: string; texte: string }[] = [];
@@ -143,7 +143,7 @@ async function lireStripe(debutMois: number) {
     revenus += net;
     evenements.push({ ts: new Date(c.created * 1000).toISOString(), appli: "Stripe", texte: `paiement reçu ${net.toFixed(2).replace(".", ",")} €${c.description ? " · " + c.description : ""}` });
   }
-  return { abonnes, revenus, evenements };
+  return { abonnes, mrr, revenus, evenements };
 }
 
 // Stores : pages publiques. « en ligne » dès que l'appli est publiée, sinon « pas encore ».
@@ -184,11 +184,101 @@ async function lireCoutsIA() {
   return { mois: hier * jours, hier, appels };
 }
 
+// ---------- Fiche détaillée d'une appli : 30 derniers jours, jour par jour (heure de Paris) ----------
+const jourParis = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(d); // AAAA-MM-JJ
+function jours30(): string[] {
+  const out: string[] = [];
+  for (let i = 29; i >= 0; i--) out.push(jourParis(new Date(Date.now() - i * 864e5)));
+  return [...new Set(out)];
+}
+const appliDeStripe = (p: { name?: string; metadata?: Record<string, string> } | string | null | undefined) => {
+  const o = typeof p === "object" && p ? p : {};
+  const nom = `${o.name || ""} ${o.metadata?.app || ""}`;
+  return /coach|job/i.test(nom) ? "jobolino" : (quelleAppli(nom)?.id || "autre");
+};
+const mensuel = (price: { unit_amount?: number; recurring?: { interval?: string; interval_count?: number } } | undefined) => {
+  if (!price || !price.recurring) return 0;
+  const eur = (price.unit_amount || 0) / 100, n = price.recurring.interval_count || 1;
+  const parMois: Record<string, number> = { day: 30.44, week: 4.345, month: 1, year: 1 / 12 };
+  return eur * (parMois[price.recurring.interval || "month"] ?? 1) / n;
+};
+
+async function detailPosthog(a: Appli) {
+  const cle = Deno.env.get("POSTHOG_PERSONAL_KEY");
+  if (!cle) return { manque: true };
+  const rows = await hogql(cle, `select toString(toDate(toTimeZone(timestamp, 'Europe/Paris'))) as j, properties.app as app, event,
+      properties.plateforme as pf, uniq(person_id) as p, count() as n
+    from events where timestamp > now() - interval 31 day and event in ('$pageview', 'appli_installee', 'compte_cree')
+    group by j, app, event, pf limit 5000`);
+  const parJour: Record<string, { visites: number; installs: number; ios: number; android: number; comptes: number }> = {};
+  for (const [j, app, evt, pf, p, n] of rows) {
+    if (quelleAppli(app)?.id !== a.id) continue;
+    const d = (parJour[String(j)] ||= { visites: 0, installs: 0, ios: 0, android: 0, comptes: 0 });
+    if (evt === "$pageview") d.visites += Number(p) || 0;
+    else if (evt === "compte_cree") d.comptes += Number(n) || 0;
+    else if (evt === "appli_installee") { d.installs += Number(n) || 0; if (pf === "ios") d.ios += Number(n) || 0; else if (pf === "android") d.android += Number(n) || 0; }
+  }
+  return { parJour };
+}
+
+async function detailStripe(a: Appli) {
+  const cle = Deno.env.get("STRIPE_SECRET_KEY");
+  if (!cle) return { manque: true };
+  const depuis = Math.floor((Date.now() - 31 * 864e5) / 1000);
+  const [actifs, recents, annules, factures] = await Promise.all([
+    stripe("subscriptions?status=active&limit=100&expand[]=data.items.data.price.product", cle),
+    stripe(`subscriptions?status=all&limit=100&created[gte]=${depuis}&expand[]=data.items.data.price.product`, cle),
+    stripe("subscriptions?status=canceled&limit=100&expand[]=data.items.data.price.product", cle),
+    stripe(`invoices?status=paid&limit=100&created[gte]=${depuis}&expand[]=data.lines.data.price.product`, cle),
+  ]);
+  // deno-lint-ignore no-explicit-any
+  const prod = (s: any) => s.items?.data?.[0]?.price?.product;
+  // deno-lint-ignore no-explicit-any
+  const aMoi = (s: any) => appliDeStripe(prod(s)) === a.id;
+  let mrr = 0, abonnes = 0;
+  for (const s of (actifs.data || []).filter(aMoi)) { abonnes++; mrr += mensuel(s.items?.data?.[0]?.price) * (s.items?.data?.[0]?.quantity || 1); }
+  const parJour: Record<string, { revenus: number; nouveaux: number; partis: number }> = {};
+  const jour = (t: number) => (parJour[jourParis(new Date(t * 1000))] ||= { revenus: 0, nouveaux: 0, partis: 0 });
+  for (const s of (recents.data || []).filter(aMoi)) jour(s.created).nouveaux++;
+  for (const s of (annules.data || []).filter(aMoi)) if (s.canceled_at && s.canceled_at >= depuis) jour(s.canceled_at).partis++;
+  for (const f of factures.data || []) {
+    // deno-lint-ignore no-explicit-any
+    const lignes = (f.lines?.data || []).filter((l: any) => appliDeStripe(l.price?.product) === a.id);
+    // deno-lint-ignore no-explicit-any
+    const eur = lignes.reduce((t: number, l: any) => t + (l.amount || 0), 0) / 100;
+    if (eur) jour(f.status_transitions?.paid_at || f.created).revenus += eur;
+  }
+  return { mrr, abonnes, parJour };
+}
+
+async function detail(a: Appli, o: string) {
+  const garde = async <T>(p: Promise<T>) => { try { return await p; } catch (e) { return { erreur: String((e as Error).message || e) }; } };
+  const [ph, st] = await Promise.all([garde(detailPosthog(a)), garde(detailStripe(a))]);
+  // deno-lint-ignore no-explicit-any
+  const P = ph as any, S = st as any;
+  const serie = jours30().map((j) => ({
+    j,
+    ...(P.parJour?.[j] || { visites: 0, installs: 0, ios: 0, android: 0, comptes: 0 }),
+    ...(S.parJour?.[j] || { revenus: 0, nouveaux: 0, partis: 0 }),
+  }));
+  return json({
+    maj: new Date().toISOString(), id: a.id, nom: a.nom, serie,
+    mrr: S.manque || S.erreur ? null : S.mrr, abonnes: S.manque || S.erreur ? null : S.abonnes,
+    sources: {
+      posthog: P.manque ? "à brancher" : P.erreur ? "erreur : " + P.erreur : "ok",
+      stripe: S.manque ? "à brancher" : S.erreur ? "erreur : " + S.erreur : "ok",
+    },
+  }, 200, o);
+}
+
 Deno.serve(async (req) => {
   const o = req.headers.get("origin") || "";
   if (req.method === "OPTIONS") return new Response(null, { headers: cors(o) });
   if (o && !ORIGINES.some((r) => r.test(o))) return json({ erreur: "origine" }, 403, o);
   if (!(await estTullio(req))) return json({ erreur: "réservé à Tullio" }, 401, o);
+  const corps = await req.json().catch(() => ({}));
+  const choix = APPLIS.find((x) => x.id === corps?.appli);
+  if (choix) return detail(choix, o);
 
   const now = new Date();
   const debut = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -209,6 +299,7 @@ Deno.serve(async (req) => {
       id: a.id, nom: a.nom,
       ...((P.applis || {})[a.id] || {}),
       abonnes: S.manque || S.erreur ? null : (S.abonnes?.[a.id] || 0),
+      mrr: S.manque || S.erreur ? null : (S.mrr?.[a.id] || 0),
       stores: (stores as Record<string, unknown>)[a.id] || null,
     })),
     argent: {

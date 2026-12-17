@@ -533,6 +533,19 @@ a.lk:hover{text-decoration:underline}
 .dir-ev{background:var(--surface);border-radius:20px;padding:6px 16px;box-shadow:var(--shadow);margin-bottom:16px}
 .dir-ev div{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.dir-ev div:last-child{border:0}.dir-ev span{color:var(--muted);min-width:64px;font-size:13px}
 .dir-note{font-size:13px;color:var(--muted);margin:0 0 14px;padding:10px 14px;border-radius:14px;background:var(--warn-soft)}
+.dapp{display:block;text-decoration:none;color:inherit}
+.dapp .dmoney{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13.5px;color:var(--muted);margin-top:4px}.dapp .dmoney b{color:var(--fg)}.dapp .go{color:var(--accent);font-weight:600;white-space:nowrap}
+.back-l{display:inline-block;margin:2px 0 8px;color:var(--accent);text-decoration:none;font-weight:600;font-size:14px}
+.dapp-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.dapp-h h1{font:700 26px/1.2 var(--f-display);margin:0}.dapp-h .st{margin-left:auto;display:flex;gap:4px}
+.dir-sub{margin:6px 0 14px;color:var(--muted);font-size:13.5px}
+.dir-per{margin:0 0 12px}
+.dtiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
+.dtiles div{background:var(--surface);border-radius:16px;padding:10px 11px;box-shadow:var(--shadow)}.dtiles b{display:block;font:700 21px var(--f-display)}.dtiles small{display:block;color:var(--muted);font-size:11.5px;line-height:1.25}.dtiles em{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:3px}
+@media (max-width:420px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dchart{background:var(--surface);border-radius:20px;padding:12px 14px;box-shadow:var(--shadow);margin:0 0 12px}.dchart h3{font-size:14px;margin:0 0 8px}
+.dchart .fl{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:12px;color:var(--muted)}.dchart .fl i{display:block;height:7px;border-radius:4px;background:var(--accent);min-width:3px}.dchart .fl span{min-width:96px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:84px}.bars i{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px}
+.bars-l{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}
 </style>
 <nav class="tabbar" id="tabbar" aria-label="Onglets principaux"></nav>
 <button class="fab" id="fab" data-act="quick" aria-label="Capture rapide : ajouter une tâche, une dépense, une relance" title="Capture rapide"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -1724,6 +1737,7 @@ function render(){if(CH.open)setTimeout(chatPaint,0);renderChrome();pushSoon();c
   m.innerHTML=ajCard()+(UI.view==="direct"?"":subSwitch())+(UI.view==="tableau"&&UI.biz===SOC?vSociete:VIEWS[UI.view]||vTableau)();
   if(keep){const el=document.getElementById(keep.id);if(el){el.focus();try{if(keep.s!=null)el.setSelectionRange(keep.s,keep.s)}catch(e){}}}}
 function route(){const h=decodeURIComponent(location.hash.slice(1));const [a,b]=h.split("--");UI.q="";
+  DIR.app="";if(a&&a.startsWith("appli-")){UI.biz="";UI.proj="";UI.view="direct";DIR.app=a.slice(6);dirTick();dirLoad(false);dirDetail(DIR.app);render();window.scrollTo(0,0);return}
   if(a==="accueil"){UI.biz="";UI.proj="";UI.view=VIEWS[b]?b:"tableau"}
   else if(a&&S.biz[a]&&isTop(S.biz[a])){if(UI.biz!==a)UI.proj="";UI.biz=a;UI.view=VIEWS[b]?b:"tableau"}
   else if(a&&S.biz[a]){const t=S.biz[a];UI.biz=t.parent;UI.proj=t.id;UI.view=VIEWS[b]?b:"tableau"}
@@ -1745,7 +1759,7 @@ async function dirLoad(force){if(DIR.busy||(!force&&Date.now()-DIR.at<50000))ret
     DIR.data=j;DIR.err="";try{localStorage.setItem("qg_direct",JSON.stringify(j))}catch(e){}}
   catch(e){DIR.err=e.message==="sync"?"sync":(e.message||"erreur")}
   finally{DIR.busy=false;DIR.at=Date.now();if(UI.view==="direct"||(!UI.biz&&UI.view==="tableau"))render()}}
-function dirTick(){clearInterval(DIR.timer);DIR.timer=setInterval(()=>{if(document.visibilityState==="visible"&&UI.view==="direct")dirLoad(true)},60000)}
+function dirTick(){clearInterval(DIR.timer);DIR.timer=setInterval(()=>{if(document.visibilityState==="visible"&&UI.view==="direct"){if(DIR.app)dirDetail(DIR.app);else dirLoad(true)}},60000)}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&UI.view==="direct")dirLoad(true)});
 function ilya(ts){const m=Math.round((Date.now()-new Date(ts))/60000);if(!(m>=0))return "";if(m<1)return "à l'instant";if(m<60)return m+" min";const h=Math.round(m/60);if(h<24)return h+" h";const d=new Date(ts);const hier=new Date(Date.now()-864e5);return d.toDateString()===hier.toDateString()?"hier":d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}
 const nb=v=>v==null?"—":String(v);
@@ -1754,12 +1768,50 @@ function dirCard(){const d=DIR.data;let line="Visites, comptes, abonnés et stor
   setTimeout(()=>dirLoad(false),0);
   return `<a class="dircard" href="#accueil--direct"><span class="dc-ic">📈</span><span class="pc-t"><small><span class="live"></span>En direct</small><b>Mes applis</b><span class="dl">${esc(line)}</span></span><span class="soc-go" style="color:var(--accent)">Ouvrir →</span></a>`}
 function storeChip(nom,v){return v===true?`<span class="chip ok">${nom} ✓</span>`:v===false?`<span class="chip warn">${nom} ⏳</span>`:`<span class="chip">${nom} ?</span>`}
-function dirApp(a){const b=S.biz[DIR_BIZ[a.id]];const st=a.stores||{};const et=a.etapes||[];const max=Math.max(1,...et.map(x=>x[1]||0));
-  return `<article class="dapp"><div class="top">${b?tiHtml(b,"pc-ti"):""}<b>${esc(a.nom)}</b><span class="st">${storeChip("App Store",st.apple)}${storeChip("Google",st.google)}</span></div>
-  <div class="k"><div><b>${nb(a.visites_jour)}</b><small>visites aujourd'hui</small></div><div><b>${a.comptes_7j==null?"—":"+"+a.comptes_7j}</b><small>comptes cette semaine</small></div>
-  <div><b>${a.abonnes==null?nb(a.stat&&a.stat.n):a.abonnes}</b><small>${a.abonnes==null?esc((a.stat&&a.stat.label)||"activité"):a.id==="jobolino"?"abonnés Coach":a.id==="mijonote"?"abonnés Mijonote+":"abonnés"}</small></div></div>
-  ${et.length&&et[0][1]?`<div class="fun">Où ça décroche (7 jours)</div>${et.map(([l,n])=>`<div class="fl"><span>${esc(l)} · ${n||0}</span><i style="width:${Math.round((n||0)/max*100)}%"></i></div>`).join("")}`:""}</article>`}
-function vDirect(){const d=DIR.data;if(!d&&!DIR.err)dirLoad(true);
+function dirApp(a){const b=S.biz[DIR_BIZ[a.id]];const st=a.stores||{};
+  return `<a class="dapp" href="#appli-${a.id}"><div class="top">${b?tiHtml(b,"pc-ti"):""}<b>${esc(a.nom)}</b><span class="st">${storeChip("App Store",st.apple)}${storeChip("Google",st.google)}</span></div>
+  <div class="k"><div><b>${nb(a.visites_jour)}</b><small>visites aujourd'hui</small></div><div><b>${nb(a.installs_7j)}</b><small>installations (7 j)</small></div><div><b>${nb(a.comptes_7j)}</b><small>comptes (7 j)</small></div></div>
+  <div class="dmoney">${a.mrr==null?`<span>💶 Revenus : dès que Stripe sera branché</span>`:`<span>💶 Rapporte <b>${eur2(a.mrr)}</b> / mois · ${a.abonnes||0} abonné${(a.abonnes||0)>1?"s":""}</span>`}<span class="go">Détail →</span></div></a>`}
+/* ---- fiche d'une appli ---- */
+DIR.det={};DIR.per=7;DIR.app="";DIR.dbusy=false;
+try{DIR.det=JSON.parse(localStorage.getItem("qg_direct_det")||"{}")||{}}catch(e){}
+async function dirDetail(id){if(DIR.dbusy)return;DIR.dbusy=true;
+  try{const sy=window.QG&&window.QG.sync;if(!sy||!sy.status().connected)throw new Error("sync");
+    const t=await sy.token();const r=await fetch(DIR.url,{method:"POST",headers:{apikey:DIR.key,authorization:"Bearer "+t,"content-type":"application/json"},body:JSON.stringify({appli:id})});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erreur||("erreur "+r.status));
+    DIR.det[id]=j;DIR.err="";try{localStorage.setItem("qg_direct_det",JSON.stringify(DIR.det))}catch(e){}}
+  catch(e){DIR.err=e.message==="sync"?"sync":(e.message||"erreur")}
+  finally{DIR.dbusy=false;if(UI.view==="direct"&&DIR.app===id)render()}}
+function barres(serie,cle,fmtv,couleur){const max=Math.max(1,...serie.map(x=>x[cle]||0));const tot=serie.reduce((t,x)=>t+(x[cle]||0),0);
+  return `<div class="bars" role="img" aria-label="${esc(String(tot))} sur 30 jours">${serie.map(x=>`<i title="${esc(new Date(x.j+"T12:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"}))} : ${esc(fmtv(x[cle]||0))}" style="height:${Math.max(2,Math.round((x[cle]||0)/max*100))}%;${couleur?"background:"+couleur:""};${x[cle]?"":"opacity:.25"}"></i>`).join("")}</div>
+  <div class="bars-l"><span>${esc(new Date(serie[0].j+"T12:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"}))}</span><span>aujourd'hui</span></div>`}
+function vDirApp(id){const d=DIR.det[id];const ov=((DIR.data&&DIR.data.applis)||[]).find(x=>x.id===id)||{};const b=S.biz[DIR_BIZ[id]];const st=ov.stores||{};
+  if(!d&&!DIR.dbusy&&!DIR.err)dirDetail(id);
+  const head=`<a class="back-l" href="#accueil--direct">← Mes applis</a><div class="dapp-h">${b?tiHtml(b,"pc-ti"):""}<h1>${esc(ov.nom||(d&&d.nom)||id)}</h1><span class="st">${storeChip("App Store",st.apple)}${storeChip("Google",st.google)}</span></div>`;
+  if(DIR.err==="sync")return head+`<div class="panel"><p>Active d'abord la synchronisation (menu ⋯ › 🔄 Synchronisation).</p></div>`;
+  if(!d)return head+`<p class="dir-sub">${DIR.err?"⚠ "+esc(DIR.err):"Chargement…"}</p>`;
+  const P=DIR.per,ser=d.serie||[],per=ser.slice(-P),sum=k=>per.reduce((t,x)=>t+(x[k]||0),0);
+  const lab=P===1?"aujourd'hui":P===7?"sur 7 jours":"sur 30 jours";const src=d.sources||{};
+  const notes=[];if(src.posthog!=="ok")notes.push("Installations et visites : "+src.posthog);if(src.stripe!=="ok")notes.push(src.stripe==="à brancher"?"Abonnés et revenus : s'afficheront dès que Stripe sera branché.":"Revenus : "+src.stripe);
+  const mrr=d.mrr;
+  return head+`<p class="dir-sub"><span class="live"></span>Mis à jour ${ilya(d.maj)==="à l'instant"?"à l'instant":"il y a "+ilya(d.maj)}${DIR.dbusy?" · actualisation…":""}</p>
+  ${notes.length?`<p class="dir-note">${notes.map(esc).join("<br>")}</p>`:""}
+  <div class="dir-money"><div><small>Rapporte par mois</small><b>${mrr==null?"—":eur2(mrr)}</b></div><div><small>≈ par semaine</small><b>${mrr==null?"—":eur2(mrr*12/52)}</b></div><div><small>≈ par jour</small><b>${mrr==null?"—":eur2(mrr*12/365)}</b></div></div>
+  <nav class="seg subseg dir-per" aria-label="Période">${[[1,"Aujourd'hui"],[7,"7 jours"],[30,"30 jours"]].map(([v,l])=>`<a href="#appli-${id}" data-per="${v}" ${v===P?'aria-current="page"':""}>${l}</a>`).join("")}</nav>
+  <div class="dtiles">
+    <div><b>${sum("installs")}</b><small>installations ${lab}</small><em>iPhone ${sum("ios")} · Android ${sum("android")}</em></div>
+    <div><b>${sum("comptes")}</b><small>nouveaux comptes ${lab}</small></div>
+    <div><b>${sum("visites")}</b><small>visites ${lab}</small></div>
+    <div><b>${mrr==null?"—":"+"+sum("nouveaux")}</b><small>nouveaux abonnés ${lab}</small></div>
+    <div><b>${mrr==null?"—":sum("partis")}</b><small>désabonnements ${lab}</small></div>
+    <div><b>${mrr==null?"—":eur2(sum("revenus"))}</b><small>encaissé ${lab}</small><em>${d.abonnes==null?"":d.abonnes+" abonné"+(d.abonnes>1?"s":"")+" en ce moment"}</em></div>
+  </div>
+  ${ser.length?`<div class="dchart"><h3>Installations par jour</h3>${barres(ser,"installs",v=>v+" installation"+(v>1?"s":""))}</div>
+  <div class="dchart"><h3>Argent encaissé par jour</h3>${barres(ser,"revenus",v=>eur2(v),"var(--gold)")}</div>
+  <div class="dchart"><h3>Visites par jour</h3>${barres(ser,"visites",v=>v+" visite"+(v>1?"s":""),"var(--accent-2)")}</div>`:""}
+  ${(ov.etapes||[]).length&&ov.etapes[0][1]?(()=>{const max=Math.max(1,...ov.etapes.map(x=>x[1]||0));return `<div class="dchart"><h3>Où ça décroche (7 jours)</h3>${ov.etapes.map(([l,n])=>`<div class="fl"><span>${esc(l)} · ${n||0}</span><i style="width:${Math.round((n||0)/max*100)}%"></i></div>`).join("")}</div>`})():""}`}
+document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("[data-per]");if(!a)return;e.preventDefault();DIR.per=Number(a.dataset.per)||7;render()});
+function vDirect(){if(DIR.app)return vDirApp(DIR.app);const d=DIR.data;if(!d&&!DIR.err)dirLoad(true);
   if(DIR.err==="sync")return `<div class="dir-h"><h1>Mes applis en direct</h1></div><div class="panel"><p>Pour voir le suivi, active d'abord la synchronisation (menu ⋯ › 🔄 Synchronisation) avec ton compte habituel.</p></div>`;
   if(!d)return `<div class="dir-h"><h1>Mes applis en direct</h1><p>${DIR.err?"⚠ "+esc(DIR.err):"Chargement…"}</p></div>`;
   const g=d.argent||{};const rev=g.revenus;const src=d.sources||{};
