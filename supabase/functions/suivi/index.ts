@@ -62,7 +62,11 @@ async function hogql(cle: string, q: string): Promise<unknown[][]> {
     headers: { authorization: `Bearer ${cle}`, "content-type": "application/json" },
     body: JSON.stringify({ query: { kind: "HogQLQuery", query: q } }),
   });
-  if (!r.ok) throw new Error(`PostHog ${r.status}`);
+  if (!r.ok) {
+    const t = (await r.text()).slice(0, 300);
+    console.log(JSON.stringify({ posthog: r.status, detail: t }));
+    throw new Error(`PostHog ${r.status} ${t.slice(0, 120)}`);
+  }
   const j = await r.json();
   return j.results || [];
 }
@@ -73,7 +77,7 @@ async function lirePosthog() {
   const [parEvt, fil] = await Promise.all([
     // Par appli et par événement sur 7 jours : personnes distinctes, dont aujourd'hui (heure de Paris).
     hogql(cle, `select properties.app as app, event,
-        uniq(person_id) as p7, uniqIf(person_id, toDate(timestamp, 'Europe/Paris') = today()) as pj, count() as n7
+        uniq(person_id) as p7, uniqIf(person_id, toDate(toTimeZone(timestamp, 'Europe/Paris')) = toDate(toTimeZone(now(), 'Europe/Paris'))) as pj, count() as n7
       from events where timestamp > now() - interval 7 day
       group by app, event limit 2000`),
     hogql(cle, `select timestamp, properties.app, event from events
