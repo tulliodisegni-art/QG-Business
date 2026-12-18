@@ -3,7 +3,7 @@
 #   - « Good Food » (Cozy Spots) : base
 # Chaque nuit : copie de la base, TEST DE RESTAURATION dans une base vide (on recompte chaque table),
 # puis copie chiffrée (age, clé publique ci-dessous) gardée 90 jours dans l'onglet Actions. Si quelque chose casse, GitHub envoie un mail.
-# Aucun secret GitHub : la fonction Supabase « sauvegarde » reconnaît ce fichier par son jeton OIDC et donne un mot de passe neuf chaque nuit.
+# Aucun secret GitHub : la fonction Supabase « sauvegarde » reconnaît ce fichier par son jeton OIDC et donne le mot de passe gardé dans le coffre (Vault) de Supabase.
 # La clé PRIVÉE pour déchiffrer est chez Tullio (fichiers du projet Claude « sauvegardes/ »), jamais ici.
 # Mode d'emploi pour restaurer : sauvegarde/RESTAURER.md
 name: Sauvegarde des bases
@@ -70,9 +70,12 @@ jobs:
           wait
       - name: Trouver le point d'accès Supabase
         run: |
-          for h in aws-1-${{ matrix.region }}.pooler.supabase.com aws-0-${{ matrix.region }}.pooler.supabase.com; do
-            if PGHOST=$h $PG psql -XAtc "select 1" >/dev/null 2>err.txt; then echo "PGHOST=$h" >> "$GITHUB_ENV"; echo "OK : $h"; exit 0; fi
-            echo "$h : $(cat err.txt)"
+          for essai in 1 2 3 4; do
+            for h in aws-1-${{ matrix.region }}.pooler.supabase.com aws-0-${{ matrix.region }}.pooler.supabase.com; do
+              if PGHOST=$h $PG psql -XAtc "select 1" >/dev/null 2>err.txt; then echo "PGHOST=$h" >> "$GITHUB_ENV"; echo "OK : $h"; exit 0; fi
+              echo "$h : $(cat err.txt)"
+            done
+            sleep 30
           done
           echo "::error::Connexion impossible à la base ${{ matrix.nom }}"; exit 1
 
