@@ -1,9 +1,8 @@
 // Fonction « sauvegarde » (déployée à l'identique dans les projets Supabase « Jobello » et « Good Food »).
 // Utilisée UNIQUEMENT par la sauvegarde nocturne de GitHub Actions (QG-Business, .github/workflows/sauvegarde.yml).
-// Aucun mot de passe n'est stocké nulle part : GitHub prouve son identité avec un jeton OIDC signé
+// Aucun mot de passe dans GitHub : GitHub prouve son identité avec un jeton OIDC signé
 // (dépôt tulliodisegni-art/QG-Business, fichier sauvegarde.yml, branche main, lancement planifié ou manuel).
-//   { action: "mdp" }                       -> donne un NOUVEAU mot de passe au rôle lecture seule « sauvegarde »
-//                                              (l'ancien ne marche plus) et le renvoie pour cette nuit.
+//   { action: "mdp" }                       -> mot de passe du rôle lecture seule « sauvegarde » (gardé dans Vault).
 //   { action: "fichiers", bucket, chemins } -> liens de téléchargement (1 h) pour copier les fichiers du Storage.
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 import postgres from "npm:postgres@3";
@@ -58,15 +57,20 @@ Deno.serve(async (req) => {
   const corps = await req.json().catch(() => ({}));
 
   if (corps.action === "mdp") {
-    const octets = crypto.getRandomValues(new Uint8Array(32));
-    const mdp = btoa(String.fromCharCode(...octets)).replace(/[^A-Za-z0-9]/g, "x");
+    // Mot de passe gardé dans le coffre chiffré de Supabase (Vault). Créé au premier appel, puis toujours le même
+    // (le pooler Supabase garde l'ancien en mémoire : le changer chaque nuit casserait la connexion).
     const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 1, prepare: false });
     try {
+      const [l] = await sql`select decrypted_secret from vault.decrypted_secrets where name = 'sauvegarde_mdp'`;
+      if (l?.decrypted_secret) return json({ mdp: l.decrypted_secret });
+      const octets = crypto.getRandomValues(new Uint8Array(32));
+      const mdp = btoa(String.fromCharCode(...octets)).replace(/[^A-Za-z0-9]/g, "x");
       await sql.unsafe(`alter role sauvegarde with password '${await scram(mdp)}'`);
+      await sql`select vault.create_secret(${mdp}, 'sauvegarde_mdp', 'Mot de passe du rôle lecture seule sauvegarde (GitHub Actions QG-Business)')`;
+      return json({ mdp });
     } finally {
       await sql.end();
     }
-    return json({ mdp });
   }
 
   if (corps.action === "fichiers") {
