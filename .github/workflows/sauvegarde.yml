@@ -1,0 +1,134 @@
+# Sauvegarde nocturne des 2 bases Supabase GRATUITES (elles n'ont aucune sauvegarde chez Supabase) :
+#   - « Jobello » (Mijonote, Repz, QG, site Jobolino) : base + fichiers (photos, CV, PDF)
+#   - « Good Food » (Cozy Spots) : base
+# Chaque nuit : copie de la base, TEST DE RESTAURATION dans une base vide (on recompte chaque table),
+# puis copie chiffrée (age, clé publique ci-dessous) gardée 90 jours dans l'onglet Actions. Si quelque chose casse, GitHub envoie un mail.
+# Aucun secret GitHub : la fonction Supabase « sauvegarde » reconnaît ce fichier par son jeton OIDC et donne un mot de passe neuf chaque nuit.
+# La clé PRIVÉE pour déchiffrer est chez Tullio (fichiers du projet Claude « sauvegardes/ »), jamais ici.
+# Mode d'emploi pour restaurer : sauvegarde/RESTAURER.md
+name: Sauvegarde des bases
+
+on:
+  schedule:
+    - cron: "30 1 * * *"   # 2 h 30 à Paris (hiver)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sauvegarde-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: jobello
+            ref: vvxkkqcmjrwytagbxdfg
+            region: eu-west-3
+            fichiers: true
+          - nom: goodfood
+            ref: lgccirvrgrghlczdabch
+            region: eu-west-1
+            fichiers: false
+    services:
+      essai:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: essai
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      CLE_PUBLIQUE: age15hz8e8rmcuafgxxsrgdn6dslughlj25vymky380hzu2ch50vjs8sjzaxfy
+      FONCTION: https://${{ matrix.ref }}.supabase.co/functions/v1/sauvegarde
+      PGUSER: sauvegarde.${{ matrix.ref }}
+      PGDATABASE: postgres
+      PGPORT: "5432"
+      PGSSLMODE: require
+      PGCONNECT_TIMEOUT: "15"
+      PG: docker run --rm --network host -e PGPASSWORD -e PGUSER -e PGDATABASE -e PGPORT -e PGSSLMODE -e PGCONNECT_TIMEOUT -e PGHOST -v ${{ github.workspace }}/out:/out postgres:17
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Obtenir un mot de passe pour cette nuit
+        run: |
+          mkdir -p out && docker pull -q postgres:17 >/dev/null &
+          OIDC=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=supabase-sauvegarde" | jq -r .value)
+          echo "::add-mask::$OIDC"
+          echo "OIDC=$OIDC" >> "$GITHUB_ENV"
+          MDP=$(curl -sf -X POST "$FONCTION" -H "Authorization: Bearer $OIDC" -H "content-type: application/json" -d '{"action":"mdp"}' | jq -r .mdp)
+          test -n "$MDP" && test "$MDP" != null || { echo "::error::La fonction sauvegarde a refusé (base ${{ matrix.nom }})"; exit 1; }
+          echo "::add-mask::$MDP"
+          echo "PGPASSWORD=$MDP" >> "$GITHUB_ENV"
+          wait
+      - name: Trouver le point d'accès Supabase
+        run: |
+          for h in aws-1-${{ matrix.region }}.pooler.supabase.com aws-0-${{ matrix.region }}.pooler.supabase.com; do
+            if PGHOST=$h $PG psql -XAtc "select 1" >/dev/null 2>err.txt; then echo "PGHOST=$h" >> "$GITHUB_ENV"; echo "OK : $h"; exit 0; fi
+            echo "$h : $(cat err.txt)"
+          done
+          echo "::error::Connexion impossible à la base ${{ matrix.nom }}"; exit 1
+
+      - name: Copier la base
+        run: |
+          $PG pg_dump -Fc -Z 6 --no-owner --no-privileges \
+            --exclude-schema=net --exclude-table-data='realtime.messages*' --exclude-table-data='cron.job_run_details' \
+            -f /out/base.dump
+          ls -lh out/base.dump
+          # Nombre de lignes par table juste après la copie (pour le test de restauration)
+          $PG psql -XAt -F'|' -c "select n.nspname||'.'||c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+            where c.relkind in ('r','p') and n.nspname in ('public','auth','storage','agents_prive') order by 1" > out/tables.txt
+          : > out/source.txt
+          while read t; do echo "$t|$($PG psql -XAtc "select count(*) from $t")" >> out/source.txt; done < out/tables.txt
+          echo "$(wc -l < out/source.txt) tables comptées"
+
+      - name: Tester la restauration dans une base vide
+        run: |
+          E="docker run --rm --network host -e PGPASSWORD=essai -v ${{ github.workspace }}/out:/out postgres:17"
+          C="-h localhost -p 5433 -U postgres -d postgres"
+          # Rôles et extensions que Supabase crée d'habitude
+          $E psql $C -Xq -c "do \$\$ declare r text; begin foreach r in array array['anon','authenticated','service_role','authenticator','supabase_admin','supabase_auth_admin','supabase_storage_admin','dashboard_user','pgbouncer'] loop
+              if not exists (select 1 from pg_roles where rolname=r) then execute format('create role %I',r); end if; end loop; end \$\$;
+              create schema if not exists extensions; create extension if not exists pgcrypto schema extensions; create extension if not exists \"uuid-ossp\" schema extensions;"
+          $E pg_restore $C --no-owner --no-privileges -n public -n auth -n storage -n agents_prive /out/base.dump 2> out/restore-err.txt || true
+          echo "Avertissements de restauration (attendus : objets propres à Supabase) : $(grep -c 'error:' out/restore-err.txt || true)"
+          ko=0; total=0
+          while IFS='|' read t n; do
+            total=$((total+1))
+            r=$($E psql $C -XAtc "select count(*) from $t" 2>/dev/null || echo "absente")
+            if [ "$r" = "absente" ]; then echo "::error::Table $t absente après restauration"; ko=$((ko+1)); continue; fi
+            ecart=$((n - r)); ecart=${ecart#-}; tol=$(( n / 100 > 2 ? n / 100 : 2 ))
+            if [ $ecart -gt $tol ]; then echo "::error::$t : $n lignes en ligne, $r restaurées"; ko=$((ko+1)); fi
+          done < out/source.txt
+          lignes=$(awk -F'|' '{s+=$2} END {print s}' out/source.txt)
+          echo "### ${{ matrix.nom }} : $total tables, $lignes lignes, restauration testée ($ko problème(s))" >> "$GITHUB_STEP_SUMMARY"
+          [ $ko -eq 0 ] || { tail -30 out/restore-err.txt; exit 1; }
+
+      - name: Copier les fichiers (photos, CV, PDF)
+        if: matrix.fichiers
+        run: |
+          $PG psql -XAt -F$'\t' -c "select bucket_id, name from storage.objects where name not like '%/.emptyFolderPlaceholder' order by 1,2" > out/objets.tsv
+          python3 sauvegarde/fichiers.py out/objets.tsv out/fichiers "$FONCTION"
+          echo "- fichiers : $(find out/fichiers -type f | wc -l) / $(wc -l < out/objets.tsv), $(du -sh out/fichiers | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Chiffrer
+        run: |
+          sudo apt-get install -y -q age >/dev/null
+          cd out && rm -f restore-err.txt
+          tar -cf - base.dump source.txt $( [ -d fichiers ] && echo fichiers objets.tsv ) \
+            | age -r "$CLE_PUBLIQUE" -o ../${{ matrix.nom }}.tar.age
+          cd .. && ls -lh ${{ matrix.nom }}.tar.age && rm -rf out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sauvegarde-${{ matrix.nom }}-${{ github.run_id }}
+          path: ${{ matrix.nom }}.tar.age
+          retention-days: 90
+          compression-level: 0
