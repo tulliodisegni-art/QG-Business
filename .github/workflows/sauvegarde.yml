@@ -96,7 +96,7 @@ jobs:
           # Rôles et extensions que Supabase crée d'habitude
           $E psql $C -Xq -c "do \$\$ declare r text; begin foreach r in array array['anon','authenticated','service_role','authenticator','supabase_admin','supabase_auth_admin','supabase_storage_admin','dashboard_user','pgbouncer'] loop
               if not exists (select 1 from pg_roles where rolname=r) then execute format('create role %I',r); end if; end loop; end \$\$;
-              create schema if not exists extensions; create extension if not exists pgcrypto schema extensions; create extension if not exists \"uuid-ossp\" schema extensions;"
+              create schema if not exists extensions; create schema if not exists auth; create schema if not exists storage; create schema if not exists agents_prive; create extension if not exists pgcrypto schema extensions; create extension if not exists \"uuid-ossp\" schema extensions;"
           $E pg_restore $C --no-owner --no-privileges -n public -n auth -n storage -n agents_prive /out/base.dump 2> out/restore-err.txt || true
           echo "Avertissements de restauration (attendus : objets propres à Supabase) : $(grep -c 'error:' out/restore-err.txt || true)"
           ko=0; total=0
