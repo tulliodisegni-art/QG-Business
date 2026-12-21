@@ -10,14 +10,17 @@
 //   - la réponse dit si le texte a été coupé faute de place (truncated: true).
 // 17/12/2026 (version 14) : choix de Tullio = Claude Opus 5.5 pour les textes soignés (« qualite » : CV et lettres de Jobolino)
 //   au lieu de Sonnet. Modèle changeable sans toucher au code : secret IA_MODELE_QUALITE.
+// 17/12/2026 (version 15) : « audio » (Cozy Spots, « Dicter mon avis » sur iPhone) : un enregistrement « data:audio/wav;base64,… »
+//   (au plus 6 Mo). Claude ne lit pas l'audio : ces demandes vont directement à Gemini. Rien ne change pour les autres appels.
 import Anthropic from "npm:@anthropic-ai/sdk@1";
-// Appel : POST { prompt, images?, web?, rapide?, qualite? } avec l'en-tête apikey -> { text, truncated? } ; sinon { error }.
+// Appel : POST { prompt, images?, audio?, web?, rapide?, qualite? } avec l'en-tête apikey -> { text, truncated? } ; sinon { error }.
 // « rapide » (ajouté le 2026-11-25 pour les descriptions des photos d'étapes de Mijonote) : un petit travail de fond où la vitesse compte.
 //   On commence par le modèle léger (c'est lui qui répond, en une à deux secondes), aucun essai n'attend plus de RAPIDE_MS,
 //   et le tout ne dépasse pas RAPIDE_TOTAL_MS : un modèle qui ne répond pas ne bloque plus les suivants. Raison : le 2026-11-25,
 //   des appels sont restés 150 secondes sans réponse (jusqu'à l'arrêt de la fonction) parce qu'un des premiers modèles ne répondait pas.
 //   Sans « rapide », rien ne change pour l'appelant : mêmes modèles, même ordre, pas de délai.
-// Version 14 en ligne (déployée le 2026-12-17).
+// Version 15 en ligne (déployée le 2026-12-17).
+// 21/12/2026 (version 19) : plafonds pour tout le monde par jour (IA_PLAFOND_TOTAL 3000, IA_QUALITE_TOTAL 300), en plus de ceux par adresse IP.
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "apikey, authorization, content-type, x-client-info",
@@ -32,6 +35,8 @@ const json = (body: unknown, status = 200) =>
 const ORIGINES = [/^https:\/\/tulliodisegni-art\.github\.io$/, /^capacitor:\/\/localhost$/, /^https?:\/\/localhost(:\d+)?$/, /^https?:\/\/127\.0\.0\.1(:\d+)?$/];
 const PLAFOND_JOUR = Number(Deno.env.get("IA_PLAFOND_JOUR")) || 300;
 const QUALITE_JOUR = Number(Deno.env.get("IA_QUALITE_JOUR")) || 60;
+const PLAFOND_TOTAL = Number(Deno.env.get("IA_PLAFOND_TOTAL")) || 3000; // toutes les applis, tout le monde, par jour UTC
+const QUALITE_TOTAL = Number(Deno.env.get("IA_QUALITE_TOTAL")) || 300; // Opus (CV et lettres soignés), tout le monde, par jour UTC
 async function garde(req: Request, fn: string, max: number, sansOrigine = false): Promise<"origine" | "quota" | null> {
   const origine = req.headers.get("origin") || "";
   if (!sansOrigine && !ORIGINES.some((r) => r.test(origine))) {
@@ -50,6 +55,18 @@ async function garde(req: Request, fn: string, max: number, sansOrigine = false)
     });
     if (r.ok && (await r.json()) === false) {
       console.log(JSON.stringify({ garde: "plafond du jour atteint", fn }));
+      return "quota";
+    }
+    // Plafond pour TOUT le monde (ajouté le 21/12/2026, contrôle de sécurité) : l'origine se falsifie hors navigateur et les adresses IP
+    // se changent ; ce compteur borne la dépense du jour quoi qu'il arrive (« *tout* » n'est jamais une adresse IP).
+    const total = fn === "ia-qualite" ? QUALITE_TOTAL : PLAFOND_TOTAL;
+    const t = await fetch(`${url}/rest/v1/rpc/fn_quota_hit`, {
+      method: "POST",
+      headers: { apikey: sr, ...(sr.startsWith("eyJ") ? { authorization: `Bearer ${sr}` } : {}), "content-type": "application/json" },
+      body: JSON.stringify({ p_ip: "*tout*", p_fn: fn, p_max: total }),
+    });
+    if (t.ok && (await t.json()) === false) {
+      console.log(JSON.stringify({ garde: "plafond total du jour atteint", fn }));
       return "quota";
     }
   } catch { /* compteur indisponible : on laisse passer */ }
@@ -72,10 +89,18 @@ function lireImage(d: unknown): { type: TypeImage; data: string } {
   const t = (m ? m[1].toLowerCase() : "image/jpeg") as TypeImage;
   return { type: TYPES_IMAGE.includes(t) ? t : "image/jpeg", data: m ? s.slice(m[0].length) : s };
 }
+// Un enregistrement : « data:audio/wav;base64,… » (types lus par Gemini).
+const TYPES_AUDIO = ["audio/wav", "audio/mp3", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac", "audio/aiff", "audio/webm", "audio/mp4"];
+function lireAudio(d: unknown): { mime_type: string; data: string } | null {
+  const m = String(d || "").match(/^data:(audio\/[a-z0-9.+-]+)[^,]*,([A-Za-z0-9+/=]+)$/i);
+  if (!m || !TYPES_AUDIO.includes(m[1].toLowerCase())) return null;
+  return { mime_type: m[1].toLowerCase(), data: m[2] };
+}
 
-async function gemini(key: string, prompt: string, images: string[], web: boolean, rapide = false) {
+async function gemini(key: string, prompt: string, images: string[], web: boolean, rapide = false, audio: { mime_type: string; data: string } | null = null) {
   const parts = [
     ...images.map(lireImage).map((i) => ({ inline_data: { mime_type: i.type, data: i.data } })),
+    ...(audio ? [{ inline_data: audio }] : []),
     { text: prompt },
   ];
   const limit = Number(Deno.env.get("IA_RAPIDE_MS")) || RAPIDE_MS;
@@ -110,7 +135,7 @@ async function gemini(key: string, prompt: string, images: string[], web: boolea
     if (r.ok) {
       const c = res.candidates?.[0];
       const text = (c?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || "").join("");
-      console.log(JSON.stringify({ model, prompt: prompt.length, text: text.length, fin: c?.finishReason, block: res.promptFeedback?.blockReason, ...(rapide ? { rapide: true } : {}) }));
+      console.log(JSON.stringify({ model, prompt: prompt.length, text: text.length, fin: c?.finishReason, block: res.promptFeedback?.blockReason, ...(rapide ? { rapide: true } : {}), ...(audio ? { audio: audio.data.length } : {}) }));
       if (text.trim()) return text;
       last = `réponse vide (${c?.finishReason || res.promptFeedback?.blockReason || "?"})`;
       continue;
@@ -168,11 +193,16 @@ Deno.serve(async (req) => {
   if (g === "origine") return json({ error: "non autorisé" }, 403);
   if (g === "quota") return json({ error: "trop de demandes aujourd'hui", status: 429 }, 429);
   try {
-    const { prompt, images = [], web = false, rapide = false, qualite = false } = await req.json();
+    const { prompt, images = [], audio: audioIn = null, web = false, rapide = false, qualite = false } = await req.json();
     if (typeof prompt !== "string" || !prompt || prompt.length > 80000 || !Array.isArray(images) || images.length > 6) {
       return json({ error: "requête invalide" }, 400);
     }
-    if (web !== true) {
+    let audio: { mime_type: string; data: string } | null = null;
+    if (audioIn != null) {
+      audio = typeof audioIn === "string" && audioIn.length <= 8_000_000 ? lireAudio(audioIn) : null;
+      if (!audio) return json({ error: "enregistrement illisible ou trop long" }, 400);
+    }
+    if (web !== true && !audio) {
       // Modèle soigné (Opus, plus cher) : plafond à part par adresse IP ; au-delà, Haiku répond
       const soigne = qualite === true && rapide !== true && (await garde(req, "ia-qualite", QUALITE_JOUR, true)) === null;
       const t = await claude(prompt, images, rapide === true, soigne);
@@ -180,7 +210,7 @@ Deno.serve(async (req) => {
     }
     const gkey = Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_API_kEY");
     if (!gkey) return json({ error: "clé GEMINI_API_KEY absente", status: 503 }, 503);
-    return json({ text: await gemini(gkey, prompt, images, web, rapide === true) });
+    return json({ text: await gemini(gkey, prompt, images, web, rapide === true, audio) });
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 500);
   }
