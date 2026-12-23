@@ -1882,7 +1882,7 @@ function vPart(){const tete=(h,t)=>`<a class="back-l" href="${h}">← ${h==="#ac
   if(PAR.id){const p=PAR.liste.find(x=>x.place_id===PAR.id);if(!p)return tete("#partenaires","Lieu introuvable");return tete("#partenaires",p.nom)+alerte+parFiche(p)}
   const L=PAR.liste,part=L.filter(p=>p.statut==="partenaire"),paie=L.filter(parPaie),oui=part.filter(p=>p.abo_statut==="trialing"&&!p.arret_le);
   const som=a=>a.reduce((t,p)=>t+Number(p.prix_mois||0),0);
-  const relance=TODAY>="2027-03-01"?part.filter(p=>!p.abo_statut&&!p.arret_le&&p.gratuit_jusqu&&p.gratuit_jusqu>=TODAY):[];
+  const relance=part.filter(p=>!p.abo_statut&&!p.arret_le&&p.gratuit_jusqu&&p.gratuit_jusqu>=TODAY&&addDays(p.gratuit_jusqu,-30)<=TODAY);
   const per=parPeriode("m",0);const ordre={partenaire:0,contact:1,arrete:2};
   return tete("#accueil","Partenaires Cozy Spots")+alerte+`
   <div class="dir-money"><div><small>Rapporte par mois</small><b>${eur2(som(paie))}</b></div><div><small>Ont dit oui pour la suite</small><b>${eur2(som(oui))}</b></div><div><small>Partenaires</small><b>${part.length}</b></div></div>
@@ -1893,7 +1893,7 @@ function vPart(){const tete=(h,t)=>`<a class="back-l" href="${h}">← ${h==="#ac
   <div class="sect"><h2>Bilan de tous les lieux</h2></div>${parBilan("")}`}
 function parFiche(p){const lien=PAR_SITE+"partenaire.html#"+p.code;const ser=[];for(let i=29;i>=0;i--){const j=addDays(TODAY,-i);ser.push({j,n:0})}
   PAR.vues.forEach(v=>{if(v.place_id===p.place_id&&v.type==="fiche"){const x=ser.find(s=>s.j===v.jour);if(x)x.n+=v.n}});
-  const ch=(k,l,t,x)=>`<div class="field"><label for="par-${k}">${l}</label><input type="${t}" id="par-${k}" name="${k}" value="${esc(p[k]==null?"":p[k])}" ${x||""}></div>`;
+  const ch=(k,l,t,x,h)=>`<div class="field"><label for="par-${k}">${l}</label><input type="${t}" id="par-${k}" name="${k}" value="${esc(p[k]==null?"":p[k])}" ${x||""}>${h?`<span class="help">${h}</span>`:""}</div>`;
   return `<p class="dir-sub">${esc(parEtat(p))}</p>
   ${parBilan(p.place_id)}
   <div class="dchart"><h3>Fiche vue, 30 derniers jours</h3>${barres(ser,"n",v=>v+" vue"+(v>1?"s":""))}</div>
@@ -1902,7 +1902,7 @@ function parFiche(p){const lien=PAR_SITE+"partenaire.html#"+p.code;const ser=[];
     ${ch("contact","Contact","text",'maxlength="300" placeholder="Prénom, mail ou Instagram"')}
     <div class="field full"><label for="par-offre">Offre pour les membres</label><input type="text" id="par-offre" name="offre" maxlength="160" value="${esc(p.offre)}" placeholder="Ex. Un café offert avec ton plat"></div>
     ${ch("offre_jusqu","Offre valable jusqu'au","date")}
-    ${p.abo_statut?"":ch("gratuit_jusqu","Gratuit jusqu'au","date","required")+ch("prix_mois","Prix par mois (€)","number",'min="0" step="0.01" required')}
+    ${p.abo_statut?"":ch("gratuit_jusqu","Gratuit jusqu'au","date",p.statut==="partenaire"?"required":"",p.gratuit_jusqu?"":"Laisse vide : 90 jours à partir du jour où il devient partenaire.")+ch("prix_mois","Prix par mois (€)","number",'min="0" step="0.01" required')}
     <div class="field full"><label for="par-note">Notes</label><textarea id="par-note" name="note" rows="3" maxlength="2000">${esc(p.note)}</textarea></div></div>
     <button class="btn primary">Enregistrer</button></form>
   ${p.statut==="contact"?`<p class="help" style="margin:14px 0">Le lien de son espace sera là dès que tu le passes en « Partenaire ».</p>`:`<div class="panel par-lien"><h2>Son espace partenaire</h2><p>Avec ce lien personnel, le lieu change son offre, voit ses chiffres et peut arrêter. À n'envoyer qu'à lui.</p><div class="actions"><button type="button" class="btn sm primary" data-par="copier" data-l="${esc(lien)}">Copier le lien</button><a class="btn sm" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`}
