@@ -539,6 +539,16 @@ a.lk:hover{text-decoration:underline}
 .dapp-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.dapp-h h1{font:700 26px/1.2 var(--f-display);margin:0}.dapp-h .st{margin-left:auto;display:flex;gap:4px}
 .dir-sub{margin:6px 0 14px;color:var(--muted);font-size:13.5px}
 .dir-per{margin:0 0 12px}
+.par-per{margin:0 0 10px}@media (max-width:420px){.par-per{flex-wrap:nowrap;gap:0}.par-per button{padding:6px 9px}}.par-nav{display:flex;align-items:center;gap:10px;margin:0 0 8px}.par-nav b{flex:1;text-align:center}.par-nav button:disabled{opacity:.35;cursor:default}
+.par-tab{width:100%;min-width:0;border-collapse:collapse;background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.par-tab th,.par-tab td{white-space:normal;padding:9px 14px;text-align:right;font-weight:400;font-size:14.5px;font-variant-numeric:tabular-nums}.par-tab tr>:first-child{text-align:left}.par-tab td:nth-child(2){color:var(--muted)}
+.par-tab tbody tr:hover{background:none}.par-tab thead th{font-size:12.5px;color:var(--muted)}.par-tab tbody tr{border-top:1px solid var(--line)}.par-tab small{display:block;color:var(--muted);font-size:12px}
+.par-tab + .help{font-size:12.5px;color:var(--muted);margin:8px 2px 18px}
+.par-l{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}.par-l p{padding:14px 16px;margin:0;color:var(--muted)}
+.par-l a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;color:var(--fg);text-decoration:none}.par-l a + a{border-top:1px solid var(--line)}.par-l a:hover{background:var(--surface-2)}
+.par-l b,.par-l small{display:block}.par-l small{color:var(--muted);font-size:13px}.par-n{text-align:right;flex:none}.par-n b{font-variant-numeric:tabular-nums}
+.par-aj{margin-bottom:12px}.par-aj label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:6px}#par-res{margin-top:8px}#par-res .opt:disabled{opacity:.5}
+.par-lien{margin-top:14px}.par-lien p{color:var(--muted);font-size:14px}.par-stop{margin:14px 0}
 .dtiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
 .dtiles div{background:var(--surface);border-radius:16px;padding:10px 11px;box-shadow:var(--shadow)}.dtiles b{display:block;font:700 21px var(--f-display)}.dtiles small{display:block;color:var(--muted);font-size:11.5px;line-height:1.25}.dtiles em{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:3px}
 @media (max-width:420px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -1372,6 +1382,7 @@ function homeView(hero,al,k){
   return `${offline?`<div class="banner">La base de données n'est pas disponible dans cette vue : vous pouvez tester le logiciel, mais rien ne sera enregistré.</div>`:""}${hero}
   ${socCard()}
   ${dirCard()}
+  ${parCard()}
   <section class="panel wide"><div class="panel-head"><h2>Mes 3 priorités</h2>${al.length>3?`<span class="n">${al.length}</span>`:al.length?"":`<span class="chip ok">✓ Rien d'urgent</span>`}</div>${pr.length?pr.map(alertRow).join(""):`<div class="items2">${nextSteps(3)}</div>`}</section>
   <div class="sect"><h2>Mes projets</h2><button class="btn sm" data-act="newapp">＋ Nouvelle appli</button></div>
   <div class="pcards">${L2.map(projCard).join("")}<button class="addcard" data-act="new" data-col="biz">+ Nouveau projet</button></div>
@@ -1738,6 +1749,7 @@ function render(){if(CH.open)setTimeout(chatPaint,0);renderChrome();pushSoon();c
   if(keep){const el=document.getElementById(keep.id);if(el){el.focus();try{if(keep.s!=null)el.setSelectionRange(keep.s,keep.s)}catch(e){}}}}
 function route(){const h=decodeURIComponent(location.hash.slice(1));const [a,b]=h.split("--");UI.q="";
   DIR.app="";if(a&&a.startsWith("appli-")){UI.biz="";UI.proj="";UI.view="direct";DIR.app=a.slice(6);dirTick();dirLoad(false);dirDetail(DIR.app);render();window.scrollTo(0,0);return}
+  if(a==="partenaires"||(a&&a.startsWith("partenaires-"))){UI.biz="";UI.proj="";UI.view="direct";DIR.app="partenaires";PAR.id=decodeURIComponent(location.hash.slice(1)).slice(12);PAR.stop=false;PAR.dec=0;parLoad(false);render();window.scrollTo(0,0);return}
   if(a==="accueil"){UI.biz="";UI.proj="";UI.view=VIEWS[b]?b:"tableau"}
   else if(a&&S.biz[a]&&isTop(S.biz[a])){if(UI.biz!==a)UI.proj="";UI.biz=a;UI.view=VIEWS[b]?b:"tableau"}
   else if(a&&S.biz[a]){const t=S.biz[a];UI.biz=t.parent;UI.proj=t.id;UI.view=VIEWS[b]?b:"tableau"}
@@ -1759,8 +1771,8 @@ async function dirLoad(force){if(DIR.busy||(!force&&Date.now()-DIR.at<50000))ret
     DIR.data=j;DIR.err="";try{localStorage.setItem("qg_direct",JSON.stringify(j))}catch(e){}}
   catch(e){DIR.err=e.message==="sync"?"sync":(e.message||"erreur")}
   finally{DIR.busy=false;DIR.at=Date.now();if(UI.view==="direct"||(!UI.biz&&UI.view==="tableau"))render()}}
-function dirTick(){clearInterval(DIR.timer);DIR.timer=setInterval(()=>{if(document.visibilityState==="visible"&&UI.view==="direct"){if(DIR.app)dirDetail(DIR.app);else dirLoad(true)}},60000)}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&UI.view==="direct")dirLoad(true)});
+function dirTick(){clearInterval(DIR.timer);DIR.timer=setInterval(()=>{if(document.visibilityState==="visible"&&UI.view==="direct"&&DIR.app!=="partenaires"){if(DIR.app)dirDetail(DIR.app);else dirLoad(true)}},60000)}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&UI.view==="direct"&&DIR.app!=="partenaires")dirLoad(true)});
 function ilya(ts){const m=Math.round((Date.now()-new Date(ts))/60000);if(!(m>=0))return "";if(m<1)return "à l'instant";if(m<60)return m+" min";const h=Math.round(m/60);if(h<24)return h+" h";const d=new Date(ts);const hier=new Date(Date.now()-864e5);return d.toDateString()===hier.toDateString()?"hier":d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}
 const nb=v=>v==null?"—":String(v);
 function dirCard(){const d=DIR.data;let line="Visites, comptes, abonnés et stores de tes applis";
@@ -1811,7 +1823,7 @@ function vDirApp(id){const d=DIR.det[id];const ov=((DIR.data&&DIR.data.applis)||
   <div class="dchart"><h3>Visites par jour</h3>${barres(ser,"visites",v=>v+" visite"+(v>1?"s":""),"var(--accent-2)")}</div>`:""}
   ${(ov.etapes||[]).length&&ov.etapes[0][1]?(()=>{const max=Math.max(1,...ov.etapes.map(x=>x[1]||0));return `<div class="dchart"><h3>Où ça décroche (7 jours)</h3>${ov.etapes.map(([l,n])=>`<div class="fl"><span>${esc(l)} · ${n||0}</span><i style="width:${Math.round((n||0)/max*100)}%"></i></div>`).join("")}</div>`})():""}`}
 document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("[data-per]");if(!a)return;e.preventDefault();DIR.per=Number(a.dataset.per)||7;render()});
-function vDirect(){if(DIR.app)return vDirApp(DIR.app);const d=DIR.data;if(!d&&!DIR.err)dirLoad(true);
+function vDirect(){if(DIR.app==="partenaires")return vPart();if(DIR.app)return vDirApp(DIR.app);const d=DIR.data;if(!d&&!DIR.err)dirLoad(true);
   if(DIR.err==="sync")return `<div class="dir-h"><h1>Mes applis en direct</h1></div><div class="panel"><p>Pour voir le suivi, active d'abord la synchronisation (menu ⋯ › 🔄 Synchronisation) avec ton compte habituel.</p></div>`;
   if(!d)return `<div class="dir-h"><h1>Mes applis en direct</h1><p>${DIR.err?"⚠ "+esc(DIR.err):"Chargement…"}</p></div>`;
   const g=d.argent||{};const rev=g.revenus;const src=d.sources||{};
@@ -1824,6 +1836,104 @@ function vDirect(){if(DIR.app)return vDirApp(DIR.app);const d=DIR.data;if(!d&&!D
   <div class="sect"><h2>Ce qui vient de se passer</h2></div>
   <div class="dir-ev">${(d.evenements||[]).length?d.evenements.slice(0,15).map(e=>`<div><span>${esc(ilya(e.ts))}</span>${esc(e.appli)} · ${esc(e.texte)}</div>`).join(""):`<div><span></span>Rien pour l'instant : ça se remplira dès les premiers utilisateurs.</div>`}</div>
   <p class="help" style="font-size:12.5px;color:var(--muted)">Coûts : ${(g.detail_couts||[]).map(c=>esc(c.nom)+" "+eur2(c.eur)).join(" · ")}. Stores : ✓ en ligne, ⏳ pas encore publiée.</p>`}
+/* ================= Partenaires Cozy Spots (tables gf_partenaires et gf_vues, projet Supabase « Jobello ») ================= */
+const PAR={liste:null,vues:[],err:"",busy:false,at:0,id:"",ajout:false,per:"m",dec:0,places:null,q:"",stop:false};
+const PAR_SITE="https://tulliodisegni-art.github.io/The-good-food-list/";
+const PAR_PER=[["j","Jour"],["s","Semaine"],["m","Mois"],["t","Trimestre"],["a","Année"]];
+const PAR_TYPES=[["fiche","Fiche vue"],["offre","Offre vue"],["offre_utilisee","Offre utilisée","écran affiché à la caisse"],["offre_reservee","Parti réserver avec l'offre","vers le site ou l'appel, pas une réservation confirmée"],["resa","Vers la réservation"],["appel","Appels lancés"],["trajet","Itinéraires"],["insta","Vers Instagram"]];
+const PAR_STATUT={contact:"Contacté",partenaire:"Partenaire",arrete:"Arrêté"};
+const PAR_ABO={trialing:"A dit oui, premier débit à la fin de la période gratuite",active:"Abonnement en cours",past_due:"Paiement refusé, Stripe réessaie",unpaid:"Impayé",canceled:"Abonnement terminé"};
+const parJour=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const parDate=(j,o)=>new Date(j+"T12:00").toLocaleDateString("fr-FR",o||{day:"numeric",month:"long",year:"numeric"});
+// Une période du calendrier : k = j, s, m, t ou a ; dec = 0 pour celle en cours, -1 pour la précédente.
+function parPeriode(k,dec){const n=new Date(TODAY+"T12:00"),y=n.getFullYear(),m=n.getMonth(),d=n.getDate();let a,b,nom;
+  if(k==="j"){a=b=new Date(y,m,d+dec);nom=dec===0?"Aujourd'hui":dec===-1?"Hier":a.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}
+  else if(k==="s"){const l=d-(n.getDay()+6)%7+7*dec;a=new Date(y,m,l);b=new Date(y,m,l+6);nom="Du "+a.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" au "+b.toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"})}
+  else if(k==="m"){a=new Date(y,m+dec,1);b=new Date(y,m+dec+1,0);nom=a.toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}
+  else if(k==="t"){const q=Math.floor(m/3)+dec;a=new Date(y,q*3,1);b=new Date(y,q*3+3,0);nom=(a.getMonth()/3+1===1?"1er":(a.getMonth()/3+1)+"e")+" trimestre "+a.getFullYear()}
+  else{a=new Date(y+dec,0,1);b=new Date(y+dec,11,31);nom=String(y+dec)}
+  return {de:parJour(a),a:parJour(b),nom:nom.charAt(0).toUpperCase()+nom.slice(1)}}
+function parSommes(id,p){const r={};PAR.vues.forEach(v=>{if((!id||v.place_id===id)&&v.jour>=p.de&&v.jour<=p.a)r[v.type]=(r[v.type]||0)+v.n});return r}
+const parPaie=p=>p.statut==="partenaire"&&(p.abo_statut==="active"||p.abo_statut==="past_due");
+async function parLoad(force){if(PAR.busy||(!force&&Date.now()-PAR.at<50000))return;PAR.busy=true;
+  try{const sy=window.QG&&window.QG.sync;if(!sy||!sy.status().connected)throw new Error("sync");
+    const L=await sy.rest("gf_partenaires?select=*&order=nom.asc");const V=[];const dep=addDays(TODAY,-800);
+    for(let o=0;o<50000;o+=1000){const r=await sy.rest(`gf_vues?select=place_id,jour,type,n&jour=gte.${dep}&order=jour.asc,place_id.asc,type.asc&limit=1000&offset=${o}`);V.push(...(r||[]));if(!r||r.length<1000)break}
+    PAR.liste=L||[];PAR.vues=V;PAR.err=""}
+  catch(e){PAR.err=e.message||"erreur"}
+  finally{PAR.busy=false;PAR.at=Date.now();
+    const m=$("#main"),a=document.activeElement;const ecrit=a&&m&&m.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    if(!ecrit&&((UI.view==="direct"&&DIR.app==="partenaires")||(!UI.biz&&UI.view==="tableau")))render()}}
+function parCard(){setTimeout(()=>parLoad(false),0);const L=PAR.liste||[];const n=L.filter(p=>p.statut==="partenaire").length,c=L.filter(p=>p.statut==="contact").length;
+  return `<a class="dircard" href="#partenaires"><span class="dc-ic">🤝</span><span class="pc-t"><small>Cozy Spots</small><b>Partenaires</b><span class="dl">${PAR.liste?`${n} partenaire${n>1?"s":""} · ${c} contacté${c>1?"s":""}`:"Suivi et bilans des lieux partenaires"}</span></span><span class="soc-go" style="color:var(--accent)">Ouvrir →</span></a>`}
+function parBilan(id){const p=parPeriode(PAR.per,PAR.dec),av=parPeriode(PAR.per,PAR.dec-1),s=parSommes(id,p),t=parSommes(id,av);
+  return `<nav class="seg par-per" aria-label="Période">${PAR_PER.map(([k,l])=>`<button type="button" data-par="per" data-k="${k}" aria-pressed="${k===PAR.per}">${l}</button>`).join("")}</nav>
+  <div class="par-nav"><button type="button" class="btn sm" data-par="avant" aria-label="Période précédente">‹</button><b>${esc(p.nom)}</b><button type="button" class="btn sm" data-par="apres" aria-label="Période suivante" ${PAR.dec>=0?"disabled":""}>›</button></div>
+  <table class="par-tab"><thead><tr><th scope="col">Bilan</th><th scope="col">Avant</th><th scope="col">Total</th></tr></thead><tbody>${PAR_TYPES.map(([k,l,h])=>`<tr><th scope="row">${esc(l)}${h?`<small>${esc(h)}</small>`:""}</th><td>${t[k]||0}</td><td><b>${s[k]||0}</b></td></tr>`).join("")}</tbody></table>
+  <p class="help">« Avant » : ${esc(av.nom.charAt(0).toLowerCase()+av.nom.slice(1))}. Un téléphone compte une seule fois par jour, et tes propres visites ne comptent pas.</p>`}
+function parEtat(p){if(p.statut!=="partenaire")return PAR_STATUT[p.statut]||p.statut;
+  if(p.arret_le)return "Partenaire jusqu'au "+parDate(p.arret_le);
+  if(PAR_ABO[p.abo_statut])return PAR_ABO[p.abo_statut];
+  return p.gratuit_jusqu&&p.gratuit_jusqu>=TODAY?"Gratuit jusqu'au "+parDate(p.gratuit_jusqu):"Période gratuite finie, n'a pas dit oui : plus mis en avant"}
+function vPart(){const tete=(h,t)=>`<a class="back-l" href="${h}">← ${h==="#accueil"?"Accueil":"Partenaires"}</a><div class="dir-h"><h1>${esc(t)}</h1></div>`;
+  if(PAR.err==="sync")return tete("#accueil","Partenaires Cozy Spots")+`<div class="panel"><p>Active d'abord la synchronisation (menu ⋯ › 🔄 Synchronisation) avec ton compte habituel.</p></div>`;
+  if(!PAR.liste){if(!PAR.err)parLoad(true);return tete("#accueil","Partenaires Cozy Spots")+`<p class="dir-sub">${PAR.err?"⚠ "+esc(PAR.err):"Chargement…"}</p>`}
+  const alerte=PAR.err?`<p class="dir-note">⚠ ${esc(PAR.err)}</p>`:"";
+  if(PAR.id){const p=PAR.liste.find(x=>x.place_id===PAR.id);if(!p)return tete("#partenaires","Lieu introuvable");return tete("#partenaires",p.nom)+alerte+parFiche(p)}
+  const L=PAR.liste,part=L.filter(p=>p.statut==="partenaire"),paie=L.filter(parPaie),oui=part.filter(p=>p.abo_statut==="trialing"&&!p.arret_le);
+  const som=a=>a.reduce((t,p)=>t+Number(p.prix_mois||0),0);
+  const relance=TODAY>="2027-03-01"?part.filter(p=>!p.abo_statut&&!p.arret_le&&p.gratuit_jusqu&&p.gratuit_jusqu>=TODAY):[];
+  const per=parPeriode("m",0);const ordre={partenaire:0,contact:1,arrete:2};
+  return tete("#accueil","Partenaires Cozy Spots")+alerte+`
+  <div class="dir-money"><div><small>Rapporte par mois</small><b>${eur2(som(paie))}</b></div><div><small>Ont dit oui pour la suite</small><b>${eur2(som(oui))}</b></div><div><small>Partenaires</small><b>${part.length}</b></div></div>
+  ${relance.length?`<p class="dir-note">À relancer avant la fin de la période gratuite : ${relance.map(p=>esc(p.nom)).join(", ")}.</p>`:""}
+  <div class="sect"><h2>Les lieux</h2><button type="button" class="btn sm" data-par="ajout">＋ Ajouter un lieu</button></div>
+  ${PAR.ajout?`<div class="panel par-aj"><label for="par-q">Nom du lieu dans Cozy Spots</label><input type="search" id="par-q" value="${esc(PAR.q)}" placeholder="Ex. Peppe" autocomplete="off"><div id="par-res">${parRes()}</div></div>`:""}
+  <div class="par-l">${L.length?[...L].sort((a,b)=>ordre[a.statut]-ordre[b.statut]||a.nom.localeCompare(b.nom,"fr")).map(p=>`<a href="#partenaires-${encodeURIComponent(p.place_id)}"><span><b>${esc(p.nom)}</b><small>${esc(parEtat(p))}</small></span><span class="par-n"><b>${parSommes(p.place_id,per).fiche||0}</b><small>vue${(parSommes(p.place_id,per).fiche||0)>1?"s":""} ce mois-ci</small></span></a>`).join(""):`<p>Aucun lieu pour l'instant.</p>`}</div>
+  <div class="sect"><h2>Bilan de tous les lieux</h2></div>${parBilan("")}`}
+function parFiche(p){const lien=PAR_SITE+"partenaire.html#"+p.code;const ser=[];for(let i=29;i>=0;i--){const j=addDays(TODAY,-i);ser.push({j,n:0})}
+  PAR.vues.forEach(v=>{if(v.place_id===p.place_id&&v.type==="fiche"){const x=ser.find(s=>s.j===v.jour);if(x)x.n+=v.n}});
+  const ch=(k,l,t,x)=>`<div class="field"><label for="par-${k}">${l}</label><input type="${t}" id="par-${k}" name="${k}" value="${esc(p[k]==null?"":p[k])}" ${x||""}></div>`;
+  return `<p class="dir-sub">${esc(parEtat(p))}</p>
+  ${parBilan(p.place_id)}
+  <div class="dchart"><h3>Fiche vue, 30 derniers jours</h3>${barres(ser,"n",v=>v+" vue"+(v>1?"s":""))}</div>
+  <form id="par-form" class="panel" data-id="${esc(p.place_id)}"><h2>Suivi</h2><div class="fgrid" style="margin-top:12px">
+    <div class="field"><label for="par-statut">Où on en est</label>${p.statut==="arrete"||p.arret_le||p.abo_statut?`<input type="text" id="par-statut" value="${esc(PAR_STATUT[p.statut])}" disabled>`:`<select id="par-statut" name="statut"><option value="contact" ${p.statut==="contact"?"selected":""}>Contacté</option><option value="partenaire" ${p.statut==="partenaire"?"selected":""}>Partenaire (visible dans l'appli)</option></select>`}</div>
+    ${ch("contact","Contact","text",'maxlength="300" placeholder="Prénom, mail ou Instagram"')}
+    <div class="field full"><label for="par-offre">Offre pour les membres</label><input type="text" id="par-offre" name="offre" maxlength="160" value="${esc(p.offre)}" placeholder="Ex. Un café offert avec ton plat"></div>
+    ${ch("offre_jusqu","Offre valable jusqu'au","date")}
+    ${p.abo_statut?"":ch("gratuit_jusqu","Gratuit jusqu'au","date","required")+ch("prix_mois","Prix par mois (€)","number",'min="0" step="0.01" required')}
+    <div class="field full"><label for="par-note">Notes</label><textarea id="par-note" name="note" rows="3" maxlength="2000">${esc(p.note)}</textarea></div></div>
+    <button class="btn primary">Enregistrer</button></form>
+  ${p.statut==="contact"?`<p class="help" style="margin:14px 0">Le lien de son espace sera là dès que tu le passes en « Partenaire ».</p>`:`<div class="panel par-lien"><h2>Son espace partenaire</h2><p>Avec ce lien personnel, le lieu change son offre, voit ses chiffres et peut arrêter. À n'envoyer qu'à lui.</p><div class="actions"><button type="button" class="btn sm primary" data-par="copier" data-l="${esc(lien)}">Copier le lien</button><a class="btn sm" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`}
+  ${p.statut==="partenaire"&&!p.arret_le?`<div class="par-stop">${PAR.stop?`<div class="confirm">Arrêter le partenariat avec ${esc(p.nom)} et son abonnement ? <button type="button" class="btn sm danger" data-par="stop-oui">Oui, arrêter</button><button type="button" class="btn sm" data-par="stop-non">Annuler</button></div>`:`<button type="button" class="btn sm ghost" data-par="stop">Arrêter ce partenariat</button>`}</div>`:""}
+  ${p.statut==="arrete"&&!["trialing","active","past_due"].includes(p.abo_statut)?`<div class="par-stop"><button type="button" class="btn sm" data-par="reprendre">Reprendre le contact</button></div>`:""}`}
+const parNorm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+function parRes(){if(PAR.places==="erreur")return `<p class="help">La liste des lieux ne répond pas. Réessaie dans un instant.</p>`;if(!PAR.places)return `<p class="help">Chargement des lieux…</p>`;
+  const q=parNorm(PAR.q).trim();if(q.length<2)return `<p class="help">Tape au moins 2 lettres.</p>`;const deja=new Set((PAR.liste||[]).map(p=>p.place_id));
+  const R=PAR.places.filter(x=>parNorm(x.name).includes(q)).slice(0,12);
+  return R.length?R.map(x=>`<button type="button" class="opt" data-par="prendre" data-id="${esc(x.id)}" ${deja.has(x.id)?"disabled":""}>${esc(x.name)}<small>${deja.has(x.id)?"déjà suivi":esc([x.address||"",x.arr?"Paris "+x.arr+"e":""].filter(Boolean).join(", "))}</small></button>`).join(""):`<p class="help">Aucun lieu à ce nom dans Cozy Spots.</p>`}
+async function parPlaces(){if(Array.isArray(PAR.places))return;PAR.places=null;try{const r=await fetch(PAR_SITE+"data/places.json");if(!r.ok)throw 0;const j=await r.json();PAR.places=Array.isArray(j)?j:j.places||[]}catch(e){PAR.places="erreur"}const z=$("#par-res");if(z)z.innerHTML=parRes()}
+async function parEcrit(id,champs){const r=await window.QG.sync.rest("gf_partenaires?place_id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{prefer:"return=representation"},body:JSON.stringify(champs)});
+  if(!r||!r.length)throw new Error("rien n'a été enregistré, ce compte n'a pas accès aux partenaires");const i=PAR.liste.findIndex(x=>x.place_id===id);if(i>=0)PAR.liste[i]=r[0]}
+document.addEventListener("input",e=>{if(e.target.id==="par-q"){PAR.q=e.target.value;$("#par-res").innerHTML=parRes()}});
+document.addEventListener("submit",async e=>{const f=e.target;if(f.id!=="par-form")return;e.preventDefault();const id=f.dataset.id,p=PAR.liste.find(x=>x.place_id===id),d={};
+  new FormData(f).forEach((v,k)=>{v=String(v).trim();d[k]=k==="prix_mois"?Number(v):/_jusqu$/.test(k)?v||null:v});
+  if(d.statut==="partenaire"&&p.statut!=="partenaire"&&!p.debut)d.debut=TODAY;if(d.offre!==p.offre)d.offre_maj=new Date().toISOString();
+  const b=f.querySelector("button.primary");b.disabled=true;try{await parEcrit(id,d);render();toast("Enregistré")}catch(err){b.disabled=false;toast("Pas enregistré : "+err.message)}});
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-par]");if(!b||b.disabled)return;const a=b.dataset.par;
+  if(a==="per"){PAR.per=b.dataset.k;PAR.dec=0;render()}
+  else if(a==="avant"){PAR.dec--;render()}
+  else if(a==="apres"){if(PAR.dec<0)PAR.dec++;render()}
+  else if(a==="ajout"){PAR.ajout=!PAR.ajout;PAR.q="";if(PAR.ajout)parPlaces();render();const q=$("#par-q");if(q)q.focus()}
+  else if(a==="prendre"){const x=PAR.places.find(y=>y.id===b.dataset.id);if(!x)return;b.disabled=true;
+    try{const r=await window.QG.sync.rest("gf_partenaires",{method:"POST",headers:{prefer:"return=representation"},body:JSON.stringify({place_id:x.id,nom:x.name.slice(0,120)})});PAR.liste.push(r[0]);PAR.ajout=false;location.hash="partenaires-"+encodeURIComponent(x.id)}catch(err){b.disabled=false;toast("Pas ajouté : "+err.message)}}
+  else if(a==="copier"){try{await navigator.clipboard.writeText(b.dataset.l);toast("Lien copié")}catch(err){toast("Copie impossible : ouvre le lien puis partage-le")}}
+  else if(a==="stop"||a==="stop-non"){PAR.stop=a==="stop";render()}
+  else if(a==="stop-oui"){const p=PAR.liste.find(x=>x.place_id===PAR.id);b.disabled=true;
+    try{const r=await fetch(DIR.url.replace(/suivi$/,"partenaires"),{method:"POST",headers:{apikey:DIR.key,"content-type":"application/json"},body:JSON.stringify({action:"arreter",code:p.code})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error==="pas_pret"?"Stripe n'est pas encore branché":j.error||"erreur "+r.status);
+      PAR.stop=false;toast("Partenariat arrêté");await parLoad(true);render()}catch(err){b.disabled=false;toast("Pas arrêté : "+err.message)}}
+  else if(a==="reprendre"){b.disabled=true;try{await parEcrit(PAR.id,{statut:"contact",arret_le:null,abo_statut:"",stripe_abo:null,stripe_session:null});render();toast("De retour dans les contacts")}catch(err){b.disabled=false;toast("Pas enregistré : "+err.message)}}});
 /* ================= Formulaires ================= */
 function closeModal(){$("#layer").innerHTML="";if(CH.open){CH.open=false;setTimeout(render,0)}}
 function fieldHtml(f,v,rec){const id="f-"+f.k;const val=v==null?"":v;let input;
