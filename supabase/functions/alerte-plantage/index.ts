@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
   if (!cle) return json({ erreur: "POSTHOG_PERSONAL_KEY manquant" }, 500);
   const lignes = await hogql(cle, `
     select properties.app as app, count() as n, uniq(distinct_id) as gens,
-           any(coalesce(properties.message, properties.$exception_message, toString(properties.$exception_list))) as msg
+           any(coalesce(properties.message, properties.$exception_message, toString(properties.$exception_values))) as msg
     from events
     where event in ('plantage', '$exception') and timestamp > now() - interval 10 minute
     group by app order by n desc`);
@@ -52,7 +52,8 @@ Deno.serve(async (req) => {
     const { count } = await sb.from("push_queue").select("key", { count: "exact", head: true })
       .eq("app", "qg").eq("kind", "plantage").like("key", `plantage-${app}-%`).gte("created_at", depuis);
     if (count) continue;
-    const texte = String(msg || "").replace(/\s+/g, " ").slice(0, 140);
+    // $exception_values arrive comme ["message"] : on enlève crochets et guillemets pour une phrase lisible.
+    const texte = String(msg || "").replace(/^\s*\[\s*"?|"?\s*\]\s*$/g, "").replace(/\\"/g, '"').replace(/\s+/g, " ").trim().slice(0, 140);
     await sb.from("push_queue").insert({
       user_id: OWNER, app: "qg", kind: "plantage", key: `plantage-${app}-${Date.now()}`, send_at: new Date().toISOString(),
       title: `⚠️ ${nom} a planté`,
